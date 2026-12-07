@@ -1166,3 +1166,70 @@ html[data-theme="dark"] .cmp thead th { color: var(--ink); }
 
 .cv-adrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 0.8em; margin-top: 0.5em; }
 .cv-welcome__cards .cv-wcard[data-use-saved]:not([hidden]) ~ .cv-wcard--main { border-color: var(--line); background: var(--surface); }
+
+/* ------------------------------------------------------------------ GiroCode */
+.gc { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.gc-out { position: sticky; top: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; text-align: center; }
+.gc-code { aspect-ratio: 1; max-width: 260px; margin: 0 auto; display: grid; place-items: center; background: #fff; border-radius: 10px; }
+.gc-code svg { width: 100%; height: auto; display: block; }
+.gc-empty { color: var(--ink-3); font-size: 0.92em; padding: 1rem; }
+.gc-sum { font-size: 0.9em; color: var(--ink-2); min-height: 1.2em; word-break: break-word; }
+.gc-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.gc-err { color: #b42318; font-size: 0.82em; min-height: 0; }
+.iv-f input[aria-invalid="true"] { border-color: #b42318; }
+.gc-pdf { margin-top: 1.2rem; }
+.gc-pdf__title { font-size: 1.1rem; margin: 0 0 0.3rem; }
+.gc-pdfname { margin-left: 0.6rem; color: var(--ink-2); font-size: 0.9em; }
+.gc-pdfwork { margin-top: 0.8rem; display: grid; gap: 0.8rem; }
+.gc-opts { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; }
+.gc-check { display: flex; gap: 0.4rem; align-items: center; font-size: 0.92em; }
+.gc-pdfview { max-width: 520px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.gc-pdfview canvas { width: 100%; height: auto; display: block; }
+@media (max-width: 760px) { .gc { grid-template-columns: 1fr; } .gc-out { position: static; } }
+
+/* ------------------------------------------------------------------ Dokument scannen */
+.sc-help { margin: 0 0 0.6rem; color: var(--ink-2); }
+.sc-editor { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; }
+.sc-editor canvas { display: block; max-width: 100%; border-radius: 8px; }
+.sc-editor svg { position: absolute; inset: 0; overflow: visible; }
+.sc-quad { fill: color-mix(in srgb, var(--brand) 14%, transparent); stroke: var(--brand); stroke-width: 2; }
+.sc-handle { fill: #fff; stroke: var(--brand); stroke-width: 3; cursor: grab; }
+.sc-handle:focus { outline: none; stroke-width: 5; }
+.sc-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; align-items: center; }
+.sc-bar { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: end; margin-bottom: 0.8rem; }
+.sc-count { color: var(--ink-2); font-size: 0.92em; }
+.sc-pages { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.8rem; }
+.sc-page { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem; display: grid; gap: 0.4rem; justify-items: center; }
+.sc-page canvas { max-width: 100%; height: auto; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); background: #fff; }
+.sc-page__bar { display: flex; gap: 0.25rem; align-items: center; font-size: 0.85em; }
+.sc-page__bar span { margin-right: auto; color: var(--ink-2); }
+.sc-error { color: #b42318; }
+.drop .btn--ghost { margin-top: 0.4rem; }
+
+/* ------------------------------------------------------------------ Arbeitszeugnis */
+.zg-or { text-align: center; color: var(--ink-3); margin: 0.8rem 0 0.4rem; }
+.zg-text { width: 100%; min-height: 9rem; padding: 0.7rem; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; resize: vertical; }
+.zg-filename { font-weight: 600; margin: 0.3rem 0 0; }
+.zg-error { color: #b42318; min-height: 1.2em; }
+.zg-head { display: flex; gap: 1rem; align-items: center; }
+.zg-grade { width: 4.4rem; height: 4.4rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.7rem; font-weight: 700; color: #fff; background: var(--ink-3); flex: none; }
+.zg-grade--good { background: #1f7a4d; } .zg-grade--mid { background: #b7791f; } .zg-grade--bad { background: #b42318; }
+.zg-kicker { margin: 0; color: var(--ink-3); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; }
+.zg-label { margin: 0; font-size: 1.3rem; font-weight: 700; }
+.zg-summary { font-size: 1.02em; }
+.zg-result h3 { margin: 1.2rem 0 0.5rem; font-size: 1.05rem; }
+.zg-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.zg-item { display: flex; gap: 0.7rem; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ink-3); border-radius: 8px; padding: 0.6rem 0.7rem; }
+.zg-item--good { border-left-color: #1f7a4d; } .zg-item--mid { border-left-color: #b7791f; } .zg-item--bad { border-left-color: #b42318; }
+.zg-item q { font-style: italic; quotes: "„" "“"; }
+.zg-item p { margin: 0.25rem 0 0; color: var(--ink-2); }
+.zg-chip { flex: none; min-width: 2.4rem; text-align: center; font-weight: 700; border-radius: 6px; padding: 0.1rem 0.3rem; background: var(--brand-tint); color: var(--brand-ink); }
+.zg-flag { color: #b42318; }
+.zg-box { margin-top: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0.4rem 1rem 0.6rem; }
+.zg-box--warn { border-color: #e0b44a; }
+.zg-box h3 { margin-top: 0.6rem; }
+html[data-theme="dark"] .zg-chip { color: var(--ink); }
+@media print { .site-header, .site-footer, .crumbs, .hero, .steps, .article, .faq, .related, .sc-btns, .ckb, .mbar { display: none !important; } .zg-result { display: block !important; } }
+
+.tool [data-stage="edit"] { text-align: center; }
+.tool [data-stage="edit"] .sc-btns { justify-content: center; }

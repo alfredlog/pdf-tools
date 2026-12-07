@@ -338,7 +338,7 @@ def _continues(a, b):
     return ta.endswith(("-", ",")) or (tb[:1].islower())
 
 
-def cmd_blocks(in_path, out_path):
+def cmd_blocks(in_path, out_path, scanned=""):
     doc = open_pdf(in_path)
     blocks = []
     for pno, page in enumerate(doc.pages(0, min(doc.page_count, MAX_TRANSLATE_PAGES))):
@@ -392,6 +392,11 @@ def cmd_blocks(in_path, out_path):
             u["room"] = round(_room_below(u["bbox"], others, u["size"], page.rect), 2)
             if u.get("single"):
                 u["side"] = _room_side(u["bbox"], [o["bbox"] for o in page_blocks if o is not u], vlines, margins, page.rect)
+        if scanned:
+            # Text stammt aus der Texterkennung (unsichtbare Schicht über dem Scan): beim Einsetzen wird die Stelle
+            # im Bild mit der Papierfarbe abgedeckt; Schrift neutral, Farbe schwarz.
+            for u in page_blocks:
+                u.update(scanned=True, color="#000000", font="Helvetica", serif=False, mono=False, decos=[], palette={})
         blocks.extend(page_blocks)
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"blocks": blocks, "pageCount": doc.page_count, "maxPages": MAX_TRANSLATE_PAGES}, fh, ensure_ascii=False)
@@ -472,6 +477,26 @@ class Fonts:
         return self.families[key]
 
 
+def _paper_color(pix, page, rect):
+    """Median-Farbe am Rand eines Textbereichs im Scan – damit die Abdeckung wie das Papier aussieht."""
+    sx, sy = pix.width / page.rect.width, pix.height / page.rect.height
+    r = rect + (-3, -3, 3, 3)
+    pts = []
+    for i in range(12):
+        x = r.x0 + (r.x1 - r.x0) * i / 11
+        y = r.y0 + (r.y1 - r.y0) * i / 11
+        pts += [(x, r.y0), (x, r.y1), (r.x0, y), (r.x1, y)]
+    cols = []
+    for x, y in pts:
+        px, py = int(x * sx), int(y * sy)
+        if 0 <= px < pix.width and 0 <= py < pix.height:
+            cols.append(pix.pixel(px, py)[:3])
+    if not cols:
+        return (1, 1, 1)
+    med = [sorted(c[k] for c in cols)[len(cols) // 2] / 255 for k in range(3)]
+    return tuple(med)
+
+
 ALLOWED = re.compile(r"&lt;(/?)([bius]|c\d{1,2})&gt;")
 
 
@@ -522,9 +547,14 @@ def cmd_apply(in_path, blocks_path, out_path):
             chars.setdefault(key, set()).update(c for c in re.sub(r"<[^>]*>", "", html.unescape(b["translation"])) if not c.isspace())
     for pno, items in by_page.items():
         page = doc[pno]
-        # 1) Originaltext entfernen (nur Text – Bilder, Linien und Hintergründe bleiben)
+        # 1) Originaltext entfernen (nur Text – Bilder, Linien und Hintergründe bleiben).
+        #    Bei Scans steht der Text im Bild: die Stelle wird mit der Papierfarbe rundherum abgedeckt.
+        pix = page.get_pixmap(dpi=50) if any(b.get("scanned") for b in items) else None
         for b in items:
-            page.add_redact_annot(pymupdf.Rect(b["bbox"]), fill=False, cross_out=False)
+            fill = False
+            if b.get("scanned") and pix:
+                fill = _paper_color(pix, page, pymupdf.Rect(b["bbox"]))
+            page.add_redact_annot(pymupdf.Rect(b["bbox"]) + ((-0.8, -0.8, 0.8, 0.8) if fill else (0, 0, 0, 0)), fill=fill, cross_out=False)
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
         # 2) Unter-/Durchstreichungen entfernen – sie werden mit dem neuen Text neu gezeichnet
         decos = [r for b in items for r in b.get("decos", [])]
@@ -621,7 +651,7 @@ def main():
     if cmd == "text":
         cmd_text(*sys.argv[2:4])
     elif cmd == "blocks":
-        cmd_blocks(*sys.argv[2:4])
+        cmd_blocks(*sys.argv[2:5])
     elif cmd == "apply":
         cmd_apply(*sys.argv[2:5])
     elif cmd == "report":

@@ -53,7 +53,7 @@ const MSG = {
     "HEIC-Fotos werden auf dem Server gerade nicht unterstützt.": "HEIC photos are not supported on the server right now.",
     "In dieser Datei wurde kaum Text gefunden. Ist der Lebenslauf ein Foto oder Scan in schlechter Qualität?": "Hardly any text was found in this file. Is the CV a photo or a low-quality scan?",
     "In dieser PDF wurde kaum Text gefunden. Ist sie gescannt? Dann kann sie nicht zusammengefasst werden.": "Hardly any text was found in this PDF. Is it scanned? Then it can’t be summarized.",
-    "In dieser PDF wurde kein übersetzbarer Text gefunden. Ist sie gescannt?": "No translatable text was found in this PDF. Is it scanned?",
+    "In dieser PDF wurde kein übersetzbarer Text gefunden – auch die Texterkennung konnte nichts lesen. Ist der Scan scharf und gerade?": "No translatable text was found in this PDF – text recognition could not read anything either. Is the scan sharp and straight?",
     "Keine Daten erhalten.": "No data received.",
     "Keine Lebenslauf-Daten erhalten.": "No CV data received.",
     "Nichts gefunden: Keiner der Begriffe kommt als Text in der PDF vor. Bei gescannten Dokumenten zuerst „PDF durchsuchbar machen“ (OCR) verwenden.": "Nothing found: none of the terms appears as text in the PDF. For scanned documents, use “Make PDF searchable (OCR)” first.",
@@ -113,7 +113,7 @@ const MSG = {
     "HEIC-Fotos werden auf dem Server gerade nicht unterstützt.": "Les photos HEIC ne sont pas prises en charge sur le serveur pour le moment.",
     "In dieser Datei wurde kaum Text gefunden. Ist der Lebenslauf ein Foto oder Scan in schlechter Qualität?": "Presque aucun texte n’a été trouvé dans ce fichier. Le CV est-il une photo ou un scan de mauvaise qualité ?",
     "In dieser PDF wurde kaum Text gefunden. Ist sie gescannt? Dann kann sie nicht zusammengefasst werden.": "Presque aucun texte n’a été trouvé dans ce PDF. Est-il scanné ? Il ne peut alors pas être résumé.",
-    "In dieser PDF wurde kein übersetzbarer Text gefunden. Ist sie gescannt?": "Aucun texte à traduire n’a été trouvé dans ce PDF. Est-il scanné ?",
+    "In dieser PDF wurde kein übersetzbarer Text gefunden – auch die Texterkennung konnte nichts lesen. Ist der Scan scharf und gerade?": "Aucun texte à traduire n’a été trouvé dans ce PDF – la reconnaissance de texte n’a rien pu lire non plus. Le scan est-il net et droit ?",
     "Keine Daten erhalten.": "Aucune donnée reçue.",
     "Keine Lebenslauf-Daten erhalten.": "Aucune donnée de CV reçue.",
     "Nichts gefunden: Keiner der Begriffe kommt als Text in der PDF vor. Bei gescannten Dokumenten zuerst „PDF durchsuchbar machen“ (OCR) verwenden.": "Rien trouvé : aucun des termes n’apparaît comme texte dans le PDF. Pour un document scanné, utilisez d’abord « Rendre un PDF cherchable (OCR) ».",
@@ -138,6 +138,8 @@ const PATTERNS = [
   [/^Alle Dateien zusammen dürfen höchstens (\d+) MB groß sein\.$/, { en: "All files together may be at most $1 MB.", fr: "L'ensemble des fichiers ne doit pas dépasser $1 Mo." }],
   [/^Der Server ist gerade ausgelastet\. Bitte versuche es in einer Minute erneut\.$/, { en: "The server is busy right now. Please try again in a minute.", fr: "Le serveur est très sollicité en ce moment. Réessaie dans une minute." }],
   [/^In dieser Datei wurde kein Text der Stellenanzeige gefunden\. Kopiere den Text bitte direkt hinein\.$/, { en: "No job ad text was found in this file. Please paste the text directly.", fr: "Aucun texte d’offre trouvé dans ce fichier. Collez le texte directement." }],
+  [/^Bitte lade ein Arbeitszeugnis hoch oder füge seinen Text ein \(mindestens ein paar Sätze\)\.$/, { en: "Please upload a work reference or paste its text (at least a few sentences).", fr: "Veuillez importer un certificat de travail ou coller son texte (au moins quelques phrases)." }],
+  [/^Die Auswertung ist fehlgeschlagen\. Bitte versuche es noch einmal\.$/, { en: "The analysis failed. Please try again.", fr: "L’analyse a échoué. Veuillez réessayer." }],
   [/^Maximal (\d+) Dateien auf einmal\.$/, { en: "At most $1 files at once.", fr: "$1 fichiers au maximum à la fois." }],
 ];
 

@@ -22,14 +22,14 @@ const categories = [
 
 // Reihenfolge der Werkzeuge innerhalb der Kategorien (beliebteste zuerst)
 const ORDER = [
-  "lebenslauf-erstellen", "lebenslauf-anpassen", "anschreiben-erstellen", "bewerbungsmappe", "merge", "split", "organize", "rotate", "remove-pages", "extract-pages",
+  "lebenslauf-erstellen", "lebenslauf-anpassen", "anschreiben-erstellen", "bewerbungsmappe", "arbeitszeugnis-entschluesseln", "merge", "split", "organize", "rotate", "remove-pages", "extract-pages",
   "compress", "merge-compress",
   "edit", "pdf-formular-ausfuellen", "sign", "ocr", "create", "page-numbers", "watermark",
-  "docx-to-pdf", "jpg-to-pdf", "heic-to-pdf", "excel-to-pdf", "ppt-to-pdf", "pdfa",
+  "dokument-scannen", "docx-to-pdf", "jpg-to-pdf", "heic-to-pdf", "excel-to-pdf", "ppt-to-pdf", "pdfa",
   "pdf-to-docx", "pdf-to-excel", "pdf-to-powerpoint", "pdf-to-jpg",
   "summarize", "translate",
   "protect", "redact", "unlock",
-  "e-rechnung-erstellen", "xrechnung-anzeigen", "e-rechnung-pruefen", "musterbrief",
+  "e-rechnung-erstellen", "xrechnung-anzeigen", "e-rechnung-pruefen", "girocode-erstellen", "musterbrief",
 ];
 
 const PDF = { accept: ".pdf,application/pdf", label: "PDF" };

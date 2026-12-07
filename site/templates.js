@@ -188,6 +188,9 @@ const GLYPHS = {
   slides: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M12 16v3M9 19h6M8 9h5M8 12h8"/>',
   summary: '<path d="M5 7h9M5 11h14M5 15h10M5 19h6"/><path d="m18 3 .9 2.1L21 6l-2.1.9L18 9l-.9-2.1L15 6l2.1-.9Z"/>',
   translate: '<path d="M4 6h8M8 4v2c0 4-2 7-4.5 8.5M6 10c1 2 3 3.5 5 4"/><path d="m13 20 4-9 4 9M14.5 17h5"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M4 12h16"/>',
+  zeugnis: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 14h5"/><circle cx="16" cy="17.5" r="2.5"/><path d="m18 19.5 2 2"/>',
 };
 
 /** Datei-Symbol mit umgeknickter Ecke – die Farbe kommt aus der Kategorie */
@@ -447,6 +450,9 @@ const KEYWORDS = {
   translate: "übersetzen sprache translate traduire",
   "e-rechnung-erstellen": "rechnung schreiben e-rechnung zugferd xrechnung invoice create facture électronique factur-x",
   "xrechnung-anzeigen": "e-rechnung öffnen lesen xml anzeigen factur-x peppol ubl open read invoice ouvrir lire facture",
+  "girocode-erstellen": "girocode qr code überweisung epc sepa iban rechnung bezahlen payment qr virement facture",
+  "dokument-scannen": "scannen scanner handy foto kamera dokument scan phone camera numériser scanner photo",
+  "arbeitszeugnis-entschluesseln": "arbeitszeugnis zeugnis zeugnissprache note geheimcode work reference certificat de travail",
   "e-rechnung-pruefen": "e-rechnung prüfen validieren check validate vérifier",
   musterbrief: "brief kündigung kündigen widerspruch mahnung widerruf vertrag letter cancel résilier lettre",
   "lebenslauf-erstellen": "lebenslauf cv bewerbung resume curriculum",
@@ -458,8 +464,8 @@ const KEYWORDS = {
   pdfa: "archiv pdf/a langzeit archive",
 };
 // Läuft das Werkzeug komplett im Browser? (für das Abzeichen „Im Browser“)
-const isLocal = (t) => ["client", "form", "letter"].includes(t.ui.mode);
-const isAi = (t) => t.cat === "ai" || ["lebenslauf-anpassen", "anschreiben-erstellen"].includes(t.slug);
+const isLocal = (t) => ["client", "form", "letter", "girocode", "scan"].includes(t.ui.mode);
+const isAi = (t) => t.cat === "ai" || ["lebenslauf-anpassen", "anschreiben-erstellen", "arbeitszeugnis-entschluesseln"].includes(t.slug);
 
 function toolCard(t) {
   const kw = [t.name, t.short, KEYWORDS[t.landingOf || t.slug] || ""].join(" ");
@@ -681,6 +687,9 @@ function workspace(t) {
   if (t.ui.mode === "invoice") return invoiceWorkspace(t);
   if (t.ui.mode === "letter") return letterWorkspace(t);
   if (t.ui.mode === "einvoice") return einvoiceWorkspace(t);
+  if (t.ui.mode === "girocode") return girocodeWorkspace(t);
+  if (t.ui.mode === "scan") return scanWorkspace(t);
+  if (t.ui.mode === "zeugnis") return zeugnisWorkspace(t);
   const ui = t.ui;
   const c = catById[t.cat].color;
   const data = {
@@ -1045,6 +1054,136 @@ function einvoiceWorkspace(t) {
       <ul class="ev-findings" data-findings></ul>
       <article class="ev-doc" data-doc></article>
       <p class="ev-note">${T("Diese Ansicht ist eine lesbare Darstellung. Aufbewahren musst du die Original-Datei (XML bzw. PDF).")}</p>
+    </div>
+  </section>`;
+}
+
+// GiroCode / EPC-QR für Überweisungen – Logik: public/assets/girocode.js (alles im Browser)
+function girocodeWorkspace(t) {
+  const c = catById[t.cat].color;
+  const f = (k, label, o = {}) =>
+    `<label class="iv-f${o.wide ? " iv-f--wide" : ""}"><span>${T(label)}${o.opt ? ` <small>${T("(optional)")}</small>` : ""}</span><input data-f="${k}" ${o.attrs || ""}${o.ph ? ` placeholder="${esc(T(o.ph))}"` : ""}><small class="gc-err" data-err="${k}" aria-live="polite"></small></label>`;
+  return `<section class="tool tool--${c}" data-girocode aria-label="${esc(t.name)}">
+    <div class="gc">
+      <div class="gc-form iv">
+        <fieldset class="iv-box"><legend>${T("Überweisung")}</legend>
+          <div class="iv-grid">
+            ${f("name", "Empfänger (Name)", { wide: true, attrs: 'autocomplete="organization" maxlength="70"', ph: "z. B. Max Mustermann oder Firma GmbH" })}
+            ${f("iban", "IBAN", { wide: true, attrs: 'autocomplete="off" spellcheck="false" inputmode="text"', ph: "DE00 0000 0000 0000 0000 00" })}
+            ${f("bic", "BIC", { opt: true, attrs: 'autocomplete="off" spellcheck="false" maxlength="11"' })}
+            ${f("amount", "Betrag in €", { opt: true, attrs: 'inputmode="decimal"', ph: "z. B. 49,90" })}
+            ${f("text", "Verwendungszweck", { wide: true, opt: true, attrs: 'maxlength="140"', ph: "z. B. Rechnung 2026-001" })}
+          </div>
+        </fieldset>
+        <p class="iv-hint">${T("Bekannte Angaben (Name, IBAN, BIC) merkt sich nur dein Browser für das nächste Mal.")}</p>
+      </div>
+      <div class="gc-out">
+        <div class="gc-code" data-preview aria-live="polite"></div>
+        <p class="gc-sum" data-summary></p>
+        <div class="gc-btns">
+          <button type="button" class="btn btn--primary" data-png data-needs-code disabled>${T("Als PNG herunterladen")}</button>
+          <button type="button" class="btn btn--ghost" data-svg data-needs-code disabled>${T("Als SVG")}</button>
+        </div>
+      </div>
+    </div>
+    <div class="gc-pdf iv-box">
+      <h2 class="gc-pdf__title">${T("GiroCode auf eine Rechnung setzen")}</h2>
+      <p class="iv-hint">${T("Wähle deine Rechnung als PDF – der Code wird direkt auf die Seite gesetzt. Die Datei verlässt deinen Browser nicht.")}</p>
+      <label class="btn btn--ghost">${ICON.upload}<span>${T("Rechnung (PDF) wählen")}</span><input type="file" class="visually-hidden" accept=".pdf,application/pdf" data-pdffile></label>
+      <span class="gc-pdfname" data-pdfstatus></span>
+      <div class="gc-pdfwork" data-pdfwork hidden>
+        <div class="gc-opts">
+          <label class="iv-f"><span>${T("Seite")}</span><select data-page><option value="last">${T("Letzte Seite")}</option><option value="first">${T("Erste Seite")}</option></select></label>
+          <label class="iv-f"><span>${T("Position")}</span><select data-pos><option value="bottom-right">${T("Unten rechts")}</option><option value="bottom-left">${T("Unten links")}</option><option value="top-right">${T("Oben rechts")}</option><option value="top-left">${T("Oben links")}</option></select></label>
+          <label class="iv-f"><span>${T("Größe")}</span><select data-size><option value="25">25 mm</option><option value="30" selected>30 mm</option><option value="40">40 mm</option></select></label>
+          <label class="gc-check"><input type="checkbox" data-caption checked> ${T("„Zahlen mit Code“ darunter")}</label>
+        </div>
+        <div class="gc-pdfview" data-pdfview><canvas data-pdfcanvas></canvas></div>
+        <button type="button" class="btn btn--primary" data-pdfsave data-needs-code disabled>${T("Rechnung mit GiroCode herunterladen")}</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+// Dokument scannen – Logik: public/assets/scan.js (alles im Browser)
+function scanWorkspace(t) {
+  const c = catById[t.cat].color;
+  return `<section class="tool tool--${c}" data-scan aria-label="${esc(t.name)}">
+    <div class="stage" data-stage="pick">
+      <div class="drop">
+        ${toolIcon(t, 56)}
+        <label class="btn btn--primary btn--lg drop__btn">${ICON.upload}<span>${T("Foto aufnehmen")}</span>
+          <input type="file" class="visually-hidden" accept="image/*" capture="environment" multiple data-files></label>
+        <label class="btn btn--ghost">${T("Bilder auswählen")}<input type="file" class="visually-hidden" accept="image/*" multiple data-files></label>
+        <p class="drop__hint">${T("Lege das Blatt auf einen dunklen Untergrund – dann findet das Werkzeug die Ecken automatisch.")}</p>
+        <p class="sc-error" data-error aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="stage stage--busy" data-stage="busy" hidden aria-live="polite"><div class="busy"><div class="busy__bar"><span></span></div><p>${T("Bild wird bearbeitet …")}</p></div></div>
+    <div class="stage" data-stage="edit" hidden>
+      <p class="sc-help">${T("Ziehe die vier Ecken genau auf die Ecken des Blatts.")} <span data-editcount></span></p>
+      <div class="sc-editor" data-editor><canvas data-photo></canvas><svg data-corners></svg></div>
+      <div class="sc-btns">
+        <button type="button" class="btn btn--primary" data-accept>${T("Übernehmen")}</button>
+        <button type="button" class="btn btn--ghost" data-redetect>${T("Ecken neu suchen")}</button>
+        <button type="button" class="btn btn--ghost" data-full>${T("Ganzes Bild")}</button>
+        <button type="button" class="btn btn--link" data-skip>${T("Foto verwerfen")}</button>
+      </div>
+    </div>
+    <div class="stage" data-stage="pages" hidden>
+      <div class="sc-bar">
+        <label class="iv-f"><span>${T("Darstellung")}</span><select data-filter>
+          <option value="color">${T("Verbessert (Farbe)")}</option><option value="gray">${T("Graustufen")}</option><option value="bw">${T("Schwarz-Weiß (Text)")}</option><option value="original">${T("Original")}</option></select></label>
+        <label class="iv-f"><span>${T("Seitengröße")}</span><select data-format><option value="a4">A4</option><option value="fit">${T("Wie das Foto")}</option></select></label>
+        <span class="sc-count" data-pagecount></span>
+      </div>
+      <ol class="sc-pages" data-pagelist></ol>
+      <div class="sc-btns">
+        <button type="button" class="btn btn--primary btn--lg" data-build>${T("PDF erstellen")}</button>
+        <button type="button" class="btn btn--ghost" data-more>${T("Weitere Seite hinzufügen")}</button>
+      </div>
+      <div class="done" data-finished hidden>
+        <p data-done></p>
+        <a class="btn btn--ghost" data-dl href="#" download>${T("Noch einmal herunterladen")}</a>
+        <p class="done__next">${T("Weiter mit:")} <a href="${url("ocr")}">${esc(bySlug["ocr"].name)}</a> · <a href="${url("compress")}">${esc(bySlug["compress"].name)}</a> · <a href="${url("translate")}">${esc(bySlug["translate"].name)}</a></p>
+      </div>
+    </div>
+  </section>`;
+}
+
+// Arbeitszeugnis entschlüsseln – Logik: public/assets/zeugnis.js, Auswertung: /api/ai/zeugnis
+function zeugnisWorkspace(t) {
+  const c = catById[t.cat].color;
+  return `<section class="tool tool--${c}" data-zeugnis aria-label="${esc(t.name)}">
+    <div class="stage" data-stage="pick">
+      <div class="drop" data-drop>
+        ${toolIcon(t, 56)}
+        <label class="btn btn--primary btn--lg drop__btn">${ICON.upload}<span>${T("Zeugnis auswählen")}</span>
+          <input type="file" class="visually-hidden" accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.jpg,.jpeg,.png,application/pdf,image/*" data-file></label>
+        <p class="drop__hint">${T("PDF, Word oder Foto – auch gescannt")}</p>
+        <p class="zg-filename" data-filename></p>
+      </div>
+      <p class="zg-or">${T("oder Text einfügen")}</p>
+      <textarea class="zg-text" rows="7" data-text placeholder="${esc(T("Text des Arbeitszeugnisses hier einfügen …"))}"></textarea>
+      <p class="zg-error" data-error aria-live="polite"></p>
+      <button type="button" class="btn btn--primary btn--lg" data-run>${T("Zeugnis entschlüsseln")}</button>
+      <p class="iv-hint">${T("Das Zeugnis wird zur Auswertung an einen KI-Dienst übermittelt, nicht gespeichert und danach gelöscht.")}</p>
+    </div>
+    <div class="stage stage--busy" data-stage="busy" hidden aria-live="polite"><div class="busy"><div class="busy__bar"><span></span></div><p>${T("Zeugnis wird gelesen und entschlüsselt …")}</p></div></div>
+    <div class="stage zg-result" data-stage="result" hidden>
+      <div class="zg-head">
+        <div class="zg-grade" data-grade></div>
+        <div><p class="zg-kicker">${T("Geschätzte Gesamtnote")}</p><p class="zg-label" data-label></p></div>
+      </div>
+      <p class="zg-summary" data-summary></p>
+      <div data-phrases></div>
+      <div class="zg-box zg-box--warn" data-box><h3>${T("Was fehlt")}</h3><ul data-missing></ul></div>
+      <div class="zg-box" data-box><h3>${T("Tipps")}</h3><ul data-tips></ul></div>
+      <p class="iv-hint">${T("Die Auswertung ist eine Einschätzung der KI und keine Rechtsberatung. Bei Streit über ein Zeugnis hilft eine Fachanwältin oder ein Fachanwalt für Arbeitsrecht.")}</p>
+      <div class="sc-btns">
+        <button type="button" class="btn btn--primary" data-print>${T("Als PDF speichern / drucken")}</button>
+        <button type="button" class="btn btn--ghost" data-again>${T("Anderes Zeugnis prüfen")}</button>
+      </div>
     </div>
   </section>`;
 }
@@ -1494,6 +1633,17 @@ ${
   }
   if (t.ui.mode === "einvoice") {
     return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts: `\n<script src="/assets/einvoice.js?v=${BUILD_ID}" defer></script>` });
+  }
+  if (t.ui.mode === "girocode") {
+    const scripts = ["/vendor/qrcode.js", "/vendor/pdf.min.js", "/vendor/pdf-lib.min.js", `/assets/girocode.js?v=${BUILD_ID}`].map((x) => `\n<script src="${x}" defer></script>`).join("");
+    return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts });
+  }
+  if (t.ui.mode === "scan") {
+    const scripts = ["/vendor/pdf-lib.min.js", `/assets/scan.js?v=${BUILD_ID}`].map((x) => `\n<script src="${x}" defer></script>`).join("");
+    return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts });
+  }
+  if (t.ui.mode === "zeugnis") {
+    return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts: `\n<script src="/assets/zeugnis.js?v=${BUILD_ID}" defer></script>` });
   }
   if (t.ui.mode === "letter") {
     const scripts = ["/vendor/pdf.min.js", "/vendor/pdf-lib.min.js", `/assets/letter.js?v=${BUILD_ID}`].map((x) => `\n<script src="${x}" defer></script>`).join("");

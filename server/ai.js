@@ -357,6 +357,20 @@ function ibanOk(iban) {
   return rest === 1;
 }
 
+const ZEUGNIS_PROMPT = `Du bist Experte für deutsche Arbeitszeugnisse und ihre Zeugnissprache (Zeugniscodes).
+Analysiere das folgende Arbeitszeugnis und antworte NUR mit JSON in diesem Format:
+{"overall": 2.0, "label": "gut", "summary": "…", "phrases": [{"quote": "…", "meaning": "…", "grade": 1.5, "area": "Leistung|Verhalten|Schluss|Tätigkeit|Sonstiges", "flag": false}], "missing": ["…"], "tips": ["…"]}
+Regeln:
+- quote: wörtliches Zitat aus dem Zeugnis (genau so, wie es dort steht). Nimm alle bewertenden Formulierungen: Zufriedenheitsformel, Arbeitsweise, Fachwissen, Erfolge, Verhalten zu Vorgesetzten/Kollegen/Kunden (Reihenfolge beachten!), Schlussformel (Bedauern, Dank, Zukunftswünsche).
+- meaning: was die Formulierung im Zeugniscode wirklich bedeutet, kurz und verständlich.
+- grade: Schulnote 1.0 (sehr gut) bis 5.0 (mangelhaft) für diese Formulierung.
+- flag: true bei versteckten Warnsignalen oder Geheimcodes (z. B. „bemüht“, „im Großen und Ganzen“, „gesellig“, auffällige Reihenfolge „Kollegen und Vorgesetzte“, fehlendes „stets“, Betonung von Selbstverständlichem).
+- overall: Gesamtnote als Zahl, label: Gesamtnote in Worten.
+- missing: wichtige Bestandteile, die fehlen (z. B. Dankes- und Bedauernsformel, Zukunftswünsche, Bewertung des Verhaltens gegenüber Vorgesetzten). Leer, wenn nichts fehlt.
+- tips: konkrete Hinweise, was die Person ändern lassen kann (Anspruch auf ein wohlwollendes, wahres Zeugnis). Keine Rechtsberatung, keine Garantien.
+- summary: 2–4 Sätze Gesamteindruck.
+Erfinde keine Zitate. Ist der Text kein Arbeitszeugnis, gib phrases leer zurück und erkläre das in summary.`;
+
 module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, requireFiles, sendFile, sofficeConvert, progress = new Map() }) {
   const r = express.Router();
   const script = path.join(__dirname, "..", "pdf_ai.py");
@@ -436,10 +450,21 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const target = LANGUAGES[req.body.lang] ? req.body.lang : "en";
       if (/^[a-z0-9]{8,40}$/.test(req.body.job || "")) progress.set(req.body.job, { phase: "read", done: 0, total: 0, t: Date.now() });
       const blocksFile = path.join(req.jobDir, "blocks.json");
-      const data = await pythonJson(["blocks", file.path, blocksFile], blocksFile);
+      let data = await pythonJson(["blocks", file.path, blocksFile], blocksFile);
       if (data.pageCount > data.maxPages) throw new ApiError(`Bitte übersetze höchstens ${data.maxPages} Seiten auf einmal. Teile die PDF vorher mit „PDF teilen“.`, 413);
+      // Gescannt (z. B. ein Zeugnis vom Scanner oder Handy)? Dann zuerst Texterkennung; die Übersetzung wird
+      // später über die Textstellen im Bild gesetzt.
+      if (data.blocks.reduce((n, b) => n + b.text.length, 0) < 40) {
+        const ocrPdf = path.join(req.jobDir, "ocr.pdf");
+        try {
+          await run(PYTHON, [moreScript, "ocr", file.path, ocrPdf, "deu+eng+fra"]);
+          data = await pythonJson(["blocks", ocrPdf, blocksFile, "scanned"], blocksFile);
+        } catch {
+          /* Texterkennung nicht möglich – Meldung unten */
+        }
+      }
       const blocks = data.blocks;
-      if (!blocks.length) throw new ApiError("In dieser PDF wurde kein übersetzbarer Text gefunden. Ist sie gescannt?", 422);
+      if (!blocks.length) throw new ApiError("In dieser PDF wurde kein übersetzbarer Text gefunden – auch die Texterkennung konnte nichts lesen. Ist der Scan scharf und gerade?", 422);
       const total = blocks.reduce((s, b) => s + b.text.length, 0);
       if (total > MAX_TRANSLATE_CHARS) throw new ApiError("Diese PDF enthält sehr viel Text. Bitte teile sie mit „PDF teilen“ in kleinere Teile auf (bis ca. 20 Seiten Fließtext).", 413);
 
@@ -598,33 +623,86 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
   // ------------------------------------------------------------------ Stellenanzeige als Datei → Text
   // Für „An Stellenanzeige anpassen“ und das Anschreiben: Anzeige als PDF, Word, Text oder Foto
   // statt Kopieren & Einfügen. Ohne KI: Text auslesen, bei Scans/Fotos per Texterkennung.
+  /** Text aus PDF, Word, Text oder Foto lesen (ohne KI); bei Scans/Fotos mit Texterkennung. */
+  async function docText(file, dir) {
+    const tidy = (t) => t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 20000);
+    if (/\.txt$/i.test(file.path)) return tidy(await fsp.readFile(file.path, "utf8"));
+    let pdf = file.path;
+    if (/\.(jpe?g|png)$/i.test(file.path)) {
+      pdf = path.join(dir, "foto.pdf");
+      await run(PYTHON, [moreScript, "images", pdf, file.path]);
+    } else if (!/\.pdf$/i.test(file.path)) {
+      pdf = await sofficeConvert(file.path, dir, "pdf");
+    }
+    const textFile = path.join(dir, "text.json");
+    let { pages } = await pythonJson(["text", pdf, textFile], textFile);
+    let text = tidy(pages.slice(0, 6).join("\n\n"));
+    if (text.replace(/\s/g, "").length < 80) {
+      try {
+        const ocr = path.join(dir, "ocr.pdf");
+        await run(PYTHON, [moreScript, "ocr", pdf, ocr, "deu+eng+fra"]);
+        ({ pages } = await pythonJson(["text", ocr, textFile], textFile));
+        text = tidy(pages.slice(0, 6).join("\n\n"));
+      } catch {
+        /* Texterkennung nicht möglich */
+      }
+    }
+    return text;
+  }
+
   r.post("/ad-text", jobDir, uploader("addoc"), async (req, res, next) => {
     try {
       const [file] = requireFiles(req);
-      const tidy = (t) => t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 20000);
-      if (/\.txt$/i.test(file.path)) return res.json({ text: tidy(await fsp.readFile(file.path, "utf8")) });
-      let pdf = file.path;
-      if (/\.(jpe?g|png)$/i.test(file.path)) {
-        pdf = path.join(req.jobDir, "foto.pdf");
-        await run(PYTHON, [moreScript, "images", pdf, file.path]);
-      } else if (!/\.pdf$/i.test(file.path)) {
-        pdf = await sofficeConvert(file.path, req.jobDir, "pdf");
-      }
-      const textFile = path.join(req.jobDir, "text.json");
-      let { pages } = await pythonJson(["text", pdf, textFile], textFile);
-      let text = tidy(pages.slice(0, 6).join("\n\n"));
-      if (text.replace(/\s/g, "").length < 80) {
-        try {
-          const ocr = path.join(req.jobDir, "ocr.pdf");
-          await run(PYTHON, [moreScript, "ocr", pdf, ocr, "deu+eng+fra"]);
-          ({ pages } = await pythonJson(["text", ocr, textFile], textFile));
-          text = tidy(pages.slice(0, 6).join("\n\n"));
-        } catch {
-          /* Texterkennung nicht möglich */
-        }
-      }
+      const text = await docText(file, req.jobDir);
       if (text.replace(/\s/g, "").length < 40) throw new ApiError("In dieser Datei wurde kein Text der Stellenanzeige gefunden. Kopiere den Text bitte direkt hinein.", 422);
       res.json({ text });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // ------------------------------------------------------------------ Arbeitszeugnis entschlüsseln
+  // Datei (PDF, Word, Foto) oder eingefügter Text → KI erklärt die Formulierungen und schätzt die Note.
+  r.post("/zeugnis", jobDir, uploader("addoc"), cvReady, cvLimiter, async (req, res, next) => {
+    try {
+      let text = String((req.body && req.body.text) || "").trim().slice(0, 20000);
+      const file = (req.files || [])[0];
+      if (file) text = await docText(file, req.jobDir);
+      if (text.replace(/\s/g, "").length < 120) throw new ApiError("Bitte lade ein Arbeitszeugnis hoch oder füge seinen Text ein (mindestens ein paar Sätze).", 422);
+      const lang = { en: "Englisch", fr: "Französisch" }[req.lang] || "Deutsch";
+      const content = await chat(
+        [
+          { role: "system", content: ZEUGNIS_PROMPT + `\nSchreibe alle Erklärungen (meaning, summary, tips, missing, label) auf ${lang}. Die Zitate (quote) bleiben wörtlich auf Deutsch.` },
+          { role: "user", content: text },
+        ],
+        { json: true, maxTokens: 3500 }
+      );
+      let data;
+      try {
+        data = JSON.parse(content);
+      } catch {
+        throw new ApiError("Die Auswertung ist fehlgeschlagen. Bitte versuche es noch einmal.", 502);
+      }
+      const grade = (g) => {
+        const n = Number(String(g).replace(",", "."));
+        return Number.isFinite(n) ? Math.min(6, Math.max(1, Math.round(n * 10) / 10)) : null;
+      };
+      // Nur Zitate behalten, die wirklich im Zeugnis stehen (Schutz gegen erfundene Sätze)
+      const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").replace(/[„“"‚‘']/g, "").trim();
+      const hay = norm(text);
+      const phrases = (Array.isArray(data.phrases) ? data.phrases : [])
+        .filter((p) => p && p.quote && hay.includes(norm(p.quote).slice(0, 60)))
+        .slice(0, 40)
+        .map((p) => ({ quote: String(p.quote).slice(0, 400), meaning: String(p.meaning || "").slice(0, 500), grade: grade(p.grade), area: String(p.area || "").slice(0, 40), flag: !!p.flag }));
+      res.json({
+        overall: grade(data.overall),
+        label: String(data.label || "").slice(0, 60),
+        summary: String(data.summary || "").slice(0, 1200),
+        phrases,
+        missing: (Array.isArray(data.missing) ? data.missing : []).map((x) => String(x).slice(0, 300)).slice(0, 10),
+        tips: (Array.isArray(data.tips) ? data.tips : []).map((x) => String(x).slice(0, 400)).slice(0, 6),
+        source: text.slice(0, 20000),
+      });
     } catch (e) {
       next(e);
     }
