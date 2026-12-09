@@ -637,6 +637,19 @@ def _detect_lines(gray, clean=None):
 
     hlines = dedupe(hlines, 0, 1, 2, 3)
     vlines = dedupe(vlines, 1, 0, 3, 2)
+    # Spaltenlinien, die oben/unten nur blass oder unterbrochen gedruckt sind: Ist in ihrer Spalte bis zum
+    # Tabellenrand durchgehend Tinte (≥ 60 %), Linie bis dorthin verlängern
+    if len(vlines) >= 2:
+        vt = min(min(l[1], l[3]) for l in vlines)
+        vb = max(max(l[1], l[3]) for l in vlines)
+        for vl in vlines:
+            xm = int((vl[0] + vl[2]) / 2)
+            col = (gray[:, max(0, xm - 4):xm + 5] < 200).any(axis=1)
+            t0, t1 = int(min(vl[1], vl[3])), int(max(vl[1], vl[3]))
+            if t0 - vt > 20 and col[int(vt):t0].mean() >= 0.6:
+                vl[1], vl[3] = vt, max(vl[1], vl[3])
+            if vb - t1 > 20 and col[t1:int(vb)].mean() >= 0.6:
+                vl[1], vl[3] = min(vl[1], vl[3]), vb
     # Tabellenzeilen, die im Scan nur teilweise sichtbar sind (blasser Druck), bis zum äußeren Rahmen verlängern
     for ln in hlines:
         ym = (ln[1] + ln[3]) / 2
@@ -694,26 +707,31 @@ def _table_cells(hlines, vlines, mh):
 
 
 def _ocr_cell(crop):
-    """Eine Tabellenzelle als einzelne Zeile lesen, nur Ziffern und Zahlzeichen (Noten, Credits, Summen)."""
+    """Eine Tabellenzelle als Zahl lesen (Noten, Credits, Summen). Mehrere Versuche: als Zeile, als Wort und
+    als Einzelzeichen, auf doppelte Größe vergrößert – einzelne, blasse Ziffern („3“) werden sonst oft übersehen."""
     import numpy as np, tempfile
     from PIL import Image
     pad = np.full((crop.shape[0] + 30, crop.shape[1] + 30), 255, dtype=np.uint8)
     pad[15:-15, 15:-15] = crop.astype(np.uint8)
+    im = Image.fromarray(pad)
+    im = im.resize((im.width * 2, im.height * 2), Image.LANCZOS)
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-        Image.fromarray(pad).save(tmp.name)
+        im.save(tmp.name)
     try:
-        out = subprocess.run(["tesseract", tmp.name, "-", "--psm", "7", "-c", "tessedit_char_whitelist=0123456789,./%:-", "tsv"],
-                             capture_output=True, text=True, timeout=30).stdout
+        for psm in ("7", "8", "10"):
+            out = subprocess.run(["tesseract", tmp.name, "-", "--psm", psm, "-c", "tessedit_char_whitelist=0123456789,./%:-", "tsv"],
+                                 capture_output=True, text=True, timeout=30).stdout
+            parts = []
+            for row in out.splitlines()[1:]:
+                c = row.split("\t")
+                if len(c) >= 12 and c[0] == "5" and c[11].strip() and float(c[10]) >= 40:
+                    parts.append(c[11].strip())
+            txt = " ".join(parts)
+            if re.search(r"[0-9]", txt):
+                return txt
     finally:
         os.unlink(tmp.name)
-    parts = []
-    for row in out.splitlines()[1:]:
-        c = row.split("\t")
-        if len(c) >= 12 and c[0] == "5" and c[11].strip() and float(c[10]) >= 40:
-            parts.append(c[11].strip())
-    txt = " ".join(parts)
-    return txt if re.search(r"[0-9]", txt) else ""
-
+    return ""
 
 def _add_faint_vlines(gray, hlines, vlines, words):
     """Blasse, unterbrochene Spaltenlinien in Tabellen (z. B. fein gedruckte Raster): Spalten innerhalb des
@@ -1058,7 +1076,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             units.append({"key": key, "box": box, "text": text, "h": hs[-1] if len(hs) < 3 else hs[-2], "n": len(ws), "ws": ws, "em": em})
         # Tabellenzellen ohne Text (Noten, Credits): Inhalt einzeln als Zahl lesen – für die neu gesetzte Fassung
         cells = _table_cells(hlines, vlines, mh)
-        cell_statics = []
+        cell_statics, unread_cells = [], []
         for cx0, cy0, cx1, cy1 in cells:
             ix0, iy0, ix1, iy1 = int(cx0 + 6), int(cy0 + 5), int(cx1 - 6), int(cy1 - 5)
             if ix1 - ix0 < 10 or iy1 - iy0 < 10:
@@ -1074,6 +1092,9 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             txt = " ".join(st["text"] for st in inside if st.get("conf", 0) >= 80)
             if not txt:
                 txt = _ocr_cell(clean[iy0:iy1, ix0:ix1])
+            if not txt:
+                # nicht lesbar: der KI-Durchsicht zeigen („?“) – sie liest die Zahl aus dem Bild
+                unread_cells.append({"text": "?", "box": box, "h": box[3] - box[1], "conf": 0})
             if txt:
                 # in der Zellmitte setzen (Noten stehen zentriert); Höhe = Ziffernhöhe
                 cxm, cym = (cx0 + cx1) / 2, (box[1] + box[3]) / 2
@@ -1083,7 +1104,14 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             def in_cell(st):
                 cx, cy = (st["box"][0] + st["box"][2]) / 2, (st["box"][1] + st["box"][3]) / 2
                 return any(c[0] < cx < c[2] and c[1] < cy < c[3] for c in cells)
-            statics = [st for st in statics if not in_cell(st) and (st["box"][2] - st["box"][0]) < max(1, len(st["text"])) * mh * 1.3] + cell_statics
+            # Wort-Zahlen in Zellen ersetzt das Zellenergebnis; liegt dort aber nur eine unlesbare Zelle, bleibt die Wort-Zahl
+            def in_unread(st):
+                cx, cy = (st["box"][0] + st["box"][2]) / 2, (st["box"][1] + st["box"][3]) / 2
+                return any(u["box"][0] - 8 < cx < u["box"][2] + 8 and u["box"][1] - 8 < cy < u["box"][3] + 8 for u in unread_cells)
+            keep_words = [st for st in statics if in_cell(st) and in_unread(st)]
+            unread_cells = [u for u in unread_cells if not any(u["box"][0] - 8 < (st["box"][0] + st["box"][2]) / 2 < u["box"][2] + 8 and u["box"][1] - 8 < (st["box"][1] + st["box"][3]) / 2 < u["box"][3] + 8 for st in keep_words)]
+            statics = [st for st in statics if (not in_cell(st) or st in keep_words) and (st["box"][2] - st["box"][0]) < max(1, len(st["text"])) * mh * 1.3] + cell_statics
+            extras.extend(unread_cells)
         # Zeilen mitten in Stempel/Unterschrift/Logo: viel fremde Tinte rundherum → eher Fehlerkennung, nicht anfassen
         inkm = (clean < 200).copy()
         for u in units:
