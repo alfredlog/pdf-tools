@@ -15,6 +15,7 @@
 const express = require("express");
 const path = require("path");
 const fsp = require("fs/promises");
+const fs = require("fs");
 const { rateLimit } = require("express-rate-limit");
 const { requireAccess, requireDb, ApiError } = require("./auth");
 const payments = require("./payments");
@@ -60,6 +61,62 @@ const TRANSLATION_NOTE = {
   uk: "Переклад оригінального документа",
 };
 
+// ---------------------------------------------------------------------------- Scan-Durchsicht
+// Tesseract liest Scans nicht fehlerfrei: Teile von Logo/Stempel werden zu „Wörtern“, Namen verlieren Buchstaben,
+// unsichere Stellen fehlen. Das günstige Modell bekommt das Seitenbild UND die gelesenen Zeilen (mit Position)
+// und gibt pro Zeile den korrekten Text, ihre Rolle, Ausrichtung und Fettdruck zurück. Die genauen Positionen
+// bleiben die von Tesseract – die KI korrigiert nur Inhalt und Struktur.
+const SCAN_REVIEW_PROMPT = `Du prüfst die Texterkennung (OCR) einer gescannten Dokumentseite. Du bekommst das Bild der Seite und eine Liste erkannter Textstücke mit ID und Position [x0,y0,x1,y1] in Pixeln dieses Bildes.
+Gib für JEDE ID zurück, was an genau dieser Stelle tatsächlich gedruckt steht:
+- "text": der korrekte Text dieser Stelle, exakt in der Originalsprache (NICHT übersetzen), mit Akzenten, Satzzeichen und Klammern wie gedruckt. Fehlen am Rand der Box Buchstaben oder Wörter derselben gedruckten Zeile, die zu KEINER anderen ID gehören, ergänze sie. Jedes gedruckte Wort gehört zu genau einer ID – ist eine Zeile auf mehrere IDs verteilt, gibt jede ID nur ihren eigenen Teil zurück (nichts doppelt). Gehört ein Teil der erkannten Zeichen zu Logo, Stempel, Unterschrift oder Linien, lass ihn weg.
+- Ist die Stelle gar kein gedruckter Text (Teil eines Logos, Stempels, einer Unterschrift, Linie oder Verschmutzung): "text": "" und passende "role".
+- "role": eine von "header" (Kopf mit Institution/Adresse), "title" (Dokumenttitel), "field" (Angabe wie Name, Datum, Nummer), "table" (Inhalt einer Tabellenzelle), "text" (Fließtext, Datum/Ort, Unterschriftszeile), "name" (Name unter einer Unterschrift), "stamp", "signature", "logo", "noise".
+- "align": "left", "center" oder "right" (wie die Zeile auf der Seite bzw. in ihrer Tabellenzelle steht).
+- "bold": true, wenn die Stelle deutlich fett gedruckt ist (im Vergleich zum übrigen Text der Seite), sonst false.
+Antworte nur mit JSON: {"items":[{"id":"…","text":"…","role":"…","align":"…","bold":false}]}`;
+
+async function reviewScanPages(jobDir, blocksFile) {
+  const spFile = path.join(jobDir, "scanpages.json");
+  if (!fs.existsSync(spFile)) return false;
+  const sp = JSON.parse(fs.readFileSync(spFile, "utf8"));
+  const blocks = JSON.parse(fs.readFileSync(blocksFile, "utf8")).blocks;
+  const review = {};
+  const box = (bb, sc) => bb.map((v) => Math.round(v * sc));
+  const jobs = Object.entries(sp).map(([pno, info]) => async () => {
+    if (!info.ai) return;
+    const sc = info.ai.scale;
+    const items = [];
+    blocks.forEach((b, i) => {
+      if (b.scanned && String(b.page) === pno) items.push({ id: `b${i}`, box: box(b.ebox || b.bbox, sc), text: b.text });
+    });
+    (info.statics || []).forEach((st, i) => items.push({ id: `s${pno}_${i}`, box: box(st.bbox, sc), text: st.text }));
+    (info.extras || []).forEach((ex, i) => items.push({ id: `x${pno}_${i}`, box: box(ex.bbox, sc), text: ex.text }));
+    if (!items.length) return;
+    const img = fs.readFileSync(path.join(jobDir, info.ai.image)).toString("base64");
+    const list = items.map((it) => `${it.id} [${it.box.join(",")}] ${it.text}`).join("\n");
+    const out = await chat(
+      [
+        { role: "system", content: SCAN_REVIEW_PROMPT },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `Erkannte Textstücke:\n${list}` },
+            { type: "image_url", image_url: { url: `data:image/jpeg;base64,${img}`, detail: "high" } },
+          ],
+        },
+      ],
+      { json: true, maxTokens: Math.min(6000, 400 + items.length * 60) }
+    );
+    const parsed = JSON.parse(out);
+    for (const it of parsed.items || []) if (it && typeof it.id === "string") review[it.id] = it;
+  });
+  // höchstens 3 Seiten gleichzeitig
+  for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map((j) => j()));
+  if (!Object.keys(review).length) return false;
+  fs.writeFileSync(path.join(jobDir, "review.json"), JSON.stringify(review));
+  return true;
+}
+
 // Neuere OpenAI-Modelle (GPT-5 und später) erwarten „max_completion_tokens“ statt „max_tokens“
 // und erlauben oft keine eigene „temperature“ – beim ersten 400-Fehler merken wir uns das pro Modell.
 const NEW_STYLE = new Set();
@@ -82,7 +139,7 @@ async function chat(messages, { json = false, maxTokens = 1800, strong = false }
     // Neuere Modelle (gpt-5, o-Serie) wollen max_completion_tokens statt max_tokens.
     // Wichtig bei parallelen Anfragen: Entscheidend ist, wie DIESE Anfrage gesendet wurde –
     // sonst bricht jede Anfrage ab, die vor dem ersten "Umlernen" schon unterwegs war.
-    const modern = NEW_STYLE.has(model) || /^(gpt-5|o\d)/i.test(model);
+    const modern = NEW_STYLE.has(model) || /^(gpt-[5-9]|o\d)/i.test(model);
     res = await send(modern);
     if (res.status === 400 && !modern) {
       const text = await res.text().catch(() => "");
@@ -474,6 +531,14 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
         try {
           // eigene Scan-Erkennung: Tabellenlinien entfernen, Tesseract Wort für Wort, nur sichere Stellen
           data = await pythonJson(["scanblocks", file.path, blocksFile, "deu+eng+fra"], blocksFile);
+          // KI-Durchsicht der Erkennung (Bild + Zeilen); schlägt sie fehl, geht es mit der reinen Erkennung weiter
+          try {
+            if (await reviewScanPages(req.jobDir, blocksFile)) {
+              data = await pythonJson(["scanrefine", blocksFile, path.join(req.jobDir, "review.json")], blocksFile);
+            }
+          } catch (e) {
+            console.error("Scan-Durchsicht übersprungen:", e.message);
+          }
         } catch {
           /* Texterkennung nicht möglich – Meldung unten */
         }

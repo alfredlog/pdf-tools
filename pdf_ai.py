@@ -594,7 +594,7 @@ def _detect_lines(gray, clean=None):
         out = []
         for ln in sorted(lines, key=lambda l: -(l[a1] - l[a0])):
             for o in out:
-                if abs((ln[c0] + ln[c1]) / 2 - (o[c0] + o[c1]) / 2) <= 9 and min(ln[a1], o[a1]) - max(ln[a0], o[a0]) > -20:
+                if abs((ln[c0] + ln[c1]) / 2 - (o[c0] + o[c1]) / 2) <= 14 and min(ln[a1], o[a1]) - max(ln[a0], o[a0]) > -20:
                     if ln[a0] < o[a0]:
                         o[a0], o[c0] = ln[a0], ln[c0]
                     if ln[a1] > o[a1]:
@@ -873,7 +873,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     gap = bx0 - ax1
                     ta, tb = " ".join(w["text"] for w in a), " ".join(w["text"] for w in b)
                     numeric = not re.search(r"[A-Za-zÀ-ÿ]", ta) or not re.search(r"[A-Za-zÀ-ÿ]", tb)
-                    if -hh * 0.3 < gap < hh * 2.2 and ov > min(ay1 - ay0, by1 - by0) * 0.4 and not numeric and not vline_between(ax1, bx0, max(ay0, by0), min(ay1, by1)):
+                    if -hh * 0.3 < gap < hh * 1.2 and ov > min(ay1 - ay0, by1 - by0) * 0.4 and not numeric and not vline_between(ax1, bx0, max(ay0, by0), min(ay1, by1)):
                         segs[i] = a + b
                         del segs[j]
                         changed = True
@@ -881,7 +881,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                 if changed:
                     break
         segs = [(None, ws) for ws in segs]
-        units, statics = [], []
+        units, statics, extras = [], [], []
         for key, ws in segs:
             text = " ".join(w["text"] for w in sorted(ws, key=lambda w: w["x0"]))
             letters = len(re.findall(r"[A-Za-zÀ-ÿ]", text))
@@ -895,6 +895,10 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     # Zahlen/Kürzel: für die neu gesetzte Fassung merken (dort werden sie mit getippt)
                     statics.append({"text": text, "box": [min(w["x0"] for w in ws), min(w["y0"] for w in ws), max(w["x1"] for w in ws), max(w["y1"] for w in ws)],
                                     "h": sorted(_ink_height(clean, w) for w in ws)[-1], "conf": conf})
+                else:
+                    # unsicher gelesen: bleibt im Bild – die KI-Durchsicht kann es aber als echten Text bestätigen
+                    extras.append({"text": text, "box": [min(w["x0"] for w in ws), min(w["y0"] for w in ws), max(w["x1"] for w in ws), max(w["y1"] for w in ws)],
+                                   "h": sorted(_ink_height(clean, w) for w in ws)[-1], "conf": conf})
                 continue  # Zahlen, Kürzel, unsichere Stellen: Bild bleibt unverändert
             ys0 = sorted(w["y0"] for w in ws)
             ys1 = sorted(w["y1"] for w in ws)
@@ -945,6 +949,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             if os.environ.get("SCANDBG"):
                 print(round(dens, 3), round(conf), u["text"][:40], file=sys.stderr)
             if dens > 0.06 and conf < 88:
+                extras.append({"text": u["text"], "box": list(u["box"]), "h": u["h"], "conf": conf})
                 continue
             ux, uy = (bx0 + bx1) / 2, (by0 + by1) / 2
             if any(c[0] < ux < c[2] and c[1] - hh < uy < c[3] + hh for c in cells) or \
@@ -1264,6 +1269,31 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         gfx[~full & (g2 < 250)] = 255
         gfx_name = f"scangfx_{pno}.jpg"
         Image.fromarray(gfx).save(os.path.join(outdir, gfx_name), quality=85)
+        # Grafikzonen (Logo, Stempel, Unterschriften): zusammenhängende Gruppen dichter Kacheln
+        gk = (nb >= 40) & (cnt > 0)
+        gk[: max(1, my // B)] = False; gk[-max(1, my // B):] = False; gk[:, : max(1, mx // B)] = False; gk[:, -max(1, mx // B):] = False
+        graphics, seen = [], np.zeros_like(gk)
+        for gy, gx in zip(*np.nonzero(gk)):
+            if seen[gy, gx]:
+                continue
+            stack, comp = [(gy, gx)], []
+            seen[gy, gx] = True
+            while stack:
+                cy_, cx_ = stack.pop()
+                comp.append((cy_, cx_))
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = cy_ + dy, cx_ + dx
+                        if 0 <= ny < gk.shape[0] and 0 <= nx < gk.shape[1] and gk[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True
+                            stack.append((ny, nx))
+            if len(comp) >= 12:
+                ys_c, xs_c = [c[0] for c in comp], [c[1] for c in comp]
+                graphics.append([min(xs_c) * B, min(ys_c) * B, (max(xs_c) + 1) * B, (max(ys_c) + 1) * B])
+        # verkleinertes Seitenbild für die KI-Durchsicht (Text gegen das Bild prüfen)
+        ai_name = f"scanai_{pno}.jpg"
+        ai_s = 1600 / max(pix.width, pix.height)
+        Image.fromarray(img).resize((int(pix.width * ai_s), int(pix.height * ai_s)), Image.LANCZOS).save(os.path.join(outdir, ai_name), quality=80)
         serif_p = bool(page_units and page_units[0]["serif"])
         body_p = sorted(b["size"] for b in page_units)[len(page_units) // 2] if page_units else 10
         scanpages[str(pno)] = {
@@ -1274,10 +1304,185 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                          "size": round(body_p if st.get("incell") or 0.6 * body_p <= st["h"] * k * 0.95 <= 1.45 * body_p else st["h"] * k * 0.95, 1),
                          "bold": False} for st in statics],
             "serif": serif_p,
+            "graphics": [[round(v * k, 2) for v in g] for g in graphics],
+            "extras": [{"text": ex["text"], "bbox": [round(v * k, 2) for v in ex["box"]], "size": round(body_p if 0.5 * body_p <= ex["h"] * k * 0.95 <= 1.45 * body_p else ex["h"] * k * 0.95, 1)} for ex in extras],
+            "ai": {"image": ai_name, "scale": round(ai_s / k, 5), "body": body_p, "base": base_name, "erase": erase_name},
+            "size": [round(pix.width * k, 2), round(pix.height * k, 2)],
         }
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"blocks": blocks, "pageCount": doc.page_count, "maxPages": MAX_TRANSLATE_PAGES}, fh, ensure_ascii=False)
     with open(os.path.join(os.path.dirname(os.path.abspath(out_path)), "scanpages.json"), "w", encoding="utf-8") as fh:
+        json.dump(scanpages, fh)
+
+
+_NOT_TEXT = {"logo", "stamp", "signature", "noise"}
+
+
+def _norm_tok(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", t.lower())
+    return re.sub(r"[^a-z0-9]", "", t)
+
+
+def cmd_scanrefine(blocks_path, review_path):
+    """Ergebnis der KI-Durchsicht einarbeiten: korrigierter Text, Rolle, Ausrichtung, Fettdruck je Zeile.
+    Falsch erkannte Stellen (Logo-/Stempelteile) werden verworfen und ihre Pixel in den Seitenbildern
+    zurückgeholt; von der KI bestätigte unsichere Stellen werden zu normalen Zeilen bzw. Zahlen."""
+    import numpy as np
+    from difflib import SequenceMatcher
+    from PIL import Image
+    base_dir = os.path.dirname(os.path.abspath(blocks_path))
+    with open(blocks_path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    with open(review_path, encoding="utf-8") as fh:
+        review = json.load(fh)
+    sp_path = os.path.join(base_dir, "scanpages.json")
+    with open(sp_path, encoding="utf-8") as fh:
+        scanpages = json.load(fh)
+    imgs = {}
+
+    def arr(name):
+        if name not in imgs:
+            imgs[name] = np.asarray(Image.open(os.path.join(base_dir, name)).convert("RGB")).copy()
+        return imgs[name]
+
+    def region(info, bb, pad=4):
+        z = info["zoom"]
+        x0, y0, x1, y1 = [int(round(v * z)) for v in bb]
+        return max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad
+
+    def restore(info, bb):
+        """Originalpixel (gereinigte Seite) zurück in Grafik- und Radierbild – z. B. Logo-Teile."""
+        x0, y0, x1, y1 = region(info, bb)
+        src = arr(info["ai"]["base"])
+        for name in (info["gfx"], info["ai"]["erase"]):
+            arr(name)[y0:y1, x0:x1] = src[y0:y1, x0:x1]
+
+    def wipe(info, bb):
+        """Schrift an dieser Stelle aus Grafik- und Radierbild entfernen (sie wird neu gesetzt)."""
+        x0, y0, x1, y1 = region(info, bb, 5)
+        for name in (info["gfx"], info["ai"]["erase"]):
+            a = arr(name)
+            sub = a[y0:y1, x0:x1]
+            sub[sub.mean(axis=2) < 235] = 255  # auch hellgraue Kantenpixel, sonst bleibt ein Schatten
+
+    out = []
+    for i, b in enumerate(data["blocks"]):
+        rv = review.get(f"b{i}")
+        info = scanpages.get(str(b.get("page")))
+        if not b.get("scanned") or rv is None or info is None:
+            out.append(b)
+            continue
+        t = str(rv.get("text") or "").strip()
+        role = str(rv.get("role") or "text")
+        if not t or role in _NOT_TEXT:
+            restore(info, b.get("ebox") or b["bbox"])
+            continue
+        if b.get("single", True) and b.get("words"):
+            toks = [_norm_tok(x) for x in t.split()]
+            toks = [x for x in toks if x]
+
+            def hit(w):
+                n = _norm_tok(w[0])
+                return bool(n) and any(n == x or (len(n) >= 3 and SequenceMatcher(None, n, x).ratio() >= 0.6) for x in toks)
+
+            ws = b["words"]
+            lo, hi = 0, len(ws)
+            while lo < hi and not hit(ws[lo]):
+                lo += 1
+            while hi > lo and not hit(ws[hi - 1]):
+                hi -= 1
+            if lo < hi and (lo > 0 or hi < len(ws)):
+                for w in ws[:lo] + ws[hi:]:
+                    restore(info, w[1:5])  # z. B. „EN“ aus dem Logo: Logo wieder herstellen
+                kept = ws[lo:hi]
+                eb = b.get("ebox") or b["bbox"]
+                nb = [min(w[1] for w in kept), eb[1], max(w[3] for w in kept), eb[3]]
+                b["ebox"] = nb
+                b["bbox"] = [max(nb[0], b["bbox"][0]) if b["bbox"][0] > eb[0] + 0.5 else nb[0], nb[1], nb[2], nb[3]]
+                b["words"] = kept
+        if b.get("single", True) and len(_norm_tok(t)) >= len(_norm_tok(b["text"])) + 3:
+            # die KI hat Wörter ergänzt, die die Erkennung nicht hatte: die Tinte dieser Zeile links/rechts
+            # verfolgen, damit sie mit radiert und nicht doppelt sichtbar wird
+            eb = list(b.get("ebox") or b["bbox"])
+            z = info["zoom"]
+            g = arr(info["ai"]["base"]).mean(axis=2)
+            y0p, y1p = int(eb[1] * z), int(eb[3] * z) + 1
+            hpx = max(4, y1p - y0p)
+            band = (g[max(0, y0p):y1p] < 160).any(axis=0)
+            x0p, x1p = int(eb[0] * z), int(eb[2] * z)
+            gap = 0
+            while x1p < len(band) - 1 and gap < hpx * 1.2:
+                x1p += 1
+                gap = 0 if band[x1p] else gap + 1
+            x1p -= gap
+            gap = 0
+            while x0p > 0 and gap < hpx * 1.2:
+                x0p -= 1
+                gap = 0 if band[x0p] else gap + 1
+            x0p += gap
+            ne = [round(x0p / z, 2), eb[1], round(x1p / z, 2), eb[3]]
+            if ne[0] < eb[0] - 1 or ne[2] > eb[2] + 1:
+                # nicht in fremde Zeilen/Grafik laufen lassen
+                if not any(g_[0] < ne[2] and g_[2] > ne[0] and g_[1] < ne[3] and g_[3] > ne[1] and not (g_[2] < eb[0] or g_[0] > eb[2]) and (g_[2] - g_[0]) > (ne[2] - ne[0]) * 2 for g_ in info.get("graphics", [])):
+                    wipe(info, ne)
+                    b["ebox"] = ne
+                    b["bbox"] = [min(b["bbox"][0], ne[0]), b["bbox"][1], max(b["bbox"][2], ne[2]), b["bbox"][3]]
+        b["text"] = t
+        b["markup"] = html.escape(t, quote=False)
+        b["role"] = role
+        b["reviewed"] = True
+        if rv.get("align") in ("left", "center", "right") and b.get("single", True):
+            b["align"] = rv["align"]
+        if isinstance(rv.get("bold"), bool):
+            b["bold"] = rv["bold"]
+        out.append(b)
+
+    for pno, info in scanpages.items():
+        tmpl = next((b for b in out if str(b.get("page")) == pno and b.get("scanned")), None)
+        stat = []
+        for j, st in enumerate(info.get("statics", [])):
+            rv = review.get(f"s{pno}_{j}")
+            if rv is not None:
+                t = str(rv.get("text") or "").strip()
+                if not t or rv.get("role") in _NOT_TEXT:
+                    restore(info, st["bbox"])
+                    continue
+                st["text"] = t
+                if isinstance(rv.get("bold"), bool):
+                    st["bold"] = rv["bold"]
+            stat.append(st)
+        for j, ex in enumerate(info.get("extras", [])):
+            rv = review.get(f"x{pno}_{j}")
+            if rv is None:
+                continue
+            t = str(rv.get("text") or "").strip()
+            role = str(rv.get("role") or "text")
+            if not t or role in _NOT_TEXT:
+                continue
+            wipe(info, ex["bbox"])
+            if len(re.findall(r"[^\W\d_]", t)) >= 2 and tmpl is not None:
+                nb = dict(tmpl)
+                for key in ("_split", "translation", "side", "markup"):
+                    nb.pop(key, None)
+                nb.update({
+                    "bbox": list(ex["bbox"]), "ebox": list(ex["bbox"]), "text": t, "markup": html.escape(t, quote=False),
+                    "size": ex["size"], "single": True, "graphic": False, "role": role, "reviewed": True,
+                    "align": rv.get("align") if rv.get("align") in ("left", "center", "right") else "left",
+                    "bold": bool(rv.get("bold")), "vpad": 0, "words": [[t] + list(ex["bbox"])], "side": [0, 0],
+                })
+                out.append(nb)
+            else:
+                stat.append({"text": t, "bbox": list(ex["bbox"]), "size": ex["size"], "bold": bool(rv.get("bold"))})
+        info["statics"] = stat
+        info["reviewed"] = True
+
+    for name, a in imgs.items():
+        Image.fromarray(a).save(os.path.join(base_dir, name), quality=88)
+    data["blocks"] = out
+    with open(blocks_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+    with open(sp_path, "w", encoding="utf-8") as fh:
         json.dump(scanpages, fh)
 
 
@@ -1492,31 +1697,85 @@ class _Eraser:
         page.insert_image(pymupdf.Rect(box[0] / z, box[1] / z, box[2] / z, box[3] / z), stream=buf.getvalue())
 
 
+def _straight_lines(info):
+    """Tabellenlinien exakt waagerecht/senkrecht (gemittelt) – für die Platzierung und die neu gesetzte Fassung."""
+    hl = [[min(l[0], l[2]), (l[1] + l[3]) / 2, max(l[0], l[2]), (l[1] + l[3]) / 2, l[4]] for l in info.get("hlines", [])]
+    vl = [[(l[0] + l[2]) / 2, min(l[1], l[3]), (l[0] + l[2]) / 2, max(l[1], l[3]), l[4]] for l in info.get("vlines", [])]
+    return hl, vl
+
+
+def _scan_line_y0(b, size, hl):
+    """Oberkante des Textkastens für eine einzeilige Scan-Zeile:
+    - in einer Tabellenzelle: genau mittig zwischen der Linie darüber und darunter
+    - sonst: auf der Grundlinie des Originals (Unterkante der Buchstaben ohne Unterlängen)."""
+    eb = b.get("ebox") or b["bbox"]
+    cx, cy = (eb[0] + eb[2]) / 2, (eb[1] + eb[3]) / 2
+    above = [l[1] for l in hl if l[0] - 4 <= cx <= l[2] + 4 and l[1] < cy - size * 0.15]
+    below = [l[1] for l in hl if l[0] - 4 <= cx <= l[2] + 4 and l[1] > cy + size * 0.15]
+    if above and below:
+        a, c = max(above), min(below)
+        if size * 1.1 <= c - a <= size * 3.2:
+            return (a + c) / 2 - size * 0.615
+    words = [w for w in (b.get("words") or []) if len(w) >= 5]
+    flat = [w[4] for w in words if not re.search(r"[gjpqyQ(),;/]", w[0])]
+    if flat:
+        base = sorted(flat)[len(flat) // 2]
+    else:
+        base = eb[3] - size * 0.2
+    return base - size * 0.966
+
+
 def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
     """Fassung „neu gesetzt“ für eine gescannte Seite: weißes Blatt, Logo/Stempel/Unterschriften als Bild an
-    ihrer Stelle, Tabellenrahmen als gerade Linien, sämtlicher Text (übersetzt, Namen, Zahlen) sauber getippt
-    in EINER Schriftfamilie und einheitlichen Größen."""
+    ihrer Stelle, Tabellenrahmen als gerade Linien, sämtlicher Text sauber getippt – in EINER Schriftfamilie,
+    einheitlicher Farbe und festen Größen je Rolle (Kopf, Titel, Text, Tabelle)."""
     page.add_redact_annot(page.rect, fill=(1, 1, 1))
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
     page.insert_image(page.rect, filename=os.path.join(base_dir, info["gfx"]))
     ink = (0.1, 0.1, 0.1)
+    reviewed = info.get("reviewed")
+    hl, vl = _straight_lines(info)
+    graphics = [pymupdf.Rect(g) for g in info.get("graphics", [])]
 
-    def through_text(x0, y0, x1, y1):
+    def through_text(y, x0, x1):
         # eine „Linie“ quer durch die Mitte einer Textzeile ist ein Erkennungsfehler (Unterstreichung, Rest)
         for b in pblocks:
             bx0, by0, bx1, by1 = (b.get("ebox") or b["bbox"])
             hh = by1 - by0
-            ym = y0 + (y1 - y0) * (max(bx0, min(x0, x1)) - x0) / max(1e-6, (x1 - x0) or 1e-6) if x1 != x0 else (y0 + y1) / 2
-            ov = min(bx1, max(x0, x1)) - max(bx0, min(x0, x1))
-            if ov > (bx1 - bx0) * 0.5 and by0 + hh * 0.3 < ym < by1 - hh * 0.15:
+            if min(bx1, x1) - max(bx0, x0) > (bx1 - bx0) * 0.5 and by0 + hh * 0.3 < y < by1 - hh * 0.25:
                 return True
         return False
 
-    widest = max([abs(l[2] - l[0]) for l in info.get("hlines", [])] or [1])
-    for x0, y0, x1, y1, th in info.get("hlines", []):
-        if abs(x1 - x0) > widest * 0.6 or not through_text(x0, y0, x1, y1):
-            page.draw_line((x0, y0), (x1, y1), color=ink, width=min(1.6, max(0.6, th)))
-    for x0, y0, x1, y1, th in info.get("vlines", []):
+    hl = [l for l in hl if not through_text(l[1], l[0], l[2])]
+    # regelmäßiges Tabellenraster: Zeilenlinien, die an senkrechten Linien enden, laufen über die ganze Tabelle;
+    # kurze Stücke ohne Anschluss (Unterstreichungsreste, Bruchstücke) fallen im Tabellenbereich weg
+    if len(vl) >= 2:
+        tx0, tx1 = min(l[0] for l in vl), max(l[0] for l in vl)
+        ty0, ty1 = min(l[1] for l in vl), max(l[3] for l in vl)
+
+        def touches(x, y):
+            return any(abs(l[0] - x) <= 8 and l[1] - 8 <= y <= l[3] + 8 for l in vl)
+
+        grid = []
+        for l in hl:
+            inside = ty0 - 8 <= l[1] <= ty1 + 8 and l[0] >= tx0 - 30 and l[2] <= tx1 + 30
+            if not inside:
+                grid.append(l)
+                continue
+            a, c = touches(l[0], l[1]), touches(l[2], l[1])
+            if a and c:
+                lft = [v[0] for v in vl if v[1] - 8 <= l[1] <= v[3] + 8]
+                grid.append([min(lft + [l[0]]), l[1], max(lft + [l[2]]), l[1], l[4]])
+            elif a or c:
+                grid.append(l) if (l[2] - l[0]) > (tx1 - tx0) * 0.5 else None
+        # Duplikate nach dem Verlängern entfernen
+        hl = []
+        for l in sorted(grid, key=lambda l: l[1]):
+            if hl and abs(hl[-1][1] - l[1]) < 6 and min(hl[-1][2], l[2]) - max(hl[-1][0], l[0]) > 0:
+                hl[-1] = [min(hl[-1][0], l[0]), hl[-1][1], max(hl[-1][2], l[2]), hl[-1][1], hl[-1][4]]
+            else:
+                hl.append(l)
+    for x0, y0, x1, y1, th in hl + vl:
         page.draw_line((x0, y0), (x1, y1), color=ink, width=min(1.6, max(0.6, th)))
     serif = info.get("serif")
     probe = {"font": "Times" if serif else "Helvetica", "serif": serif, "mono": False}
@@ -1536,47 +1795,87 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
         except (OverflowError, ValueError):
             pass
 
-    # einheitliche Größen: alles nahe an der Grundschrift bekommt genau die Grundschrift
+    # feste Größen: Text/Tabelle = Grundschrift; Kopfzeilen untereinander gleich groß; Titel bleibt groß
     singles = sorted(b["size"] for b in pblocks if b.get("single", True)) or [10]
     body = singles[len(singles) // 2]
+    heads = sorted(b["size"] for b in pblocks if b.get("role") == "header")
+    head = heads[len(heads) // 2] if heads else body
 
-    def snap(sz):
+    def size_of(b):
+        role, sz = b.get("role"), b["size"]
+        if role == "title":
+            return max(sz, body * 1.3)
+        if role == "header":
+            return head if head * 0.5 <= sz <= head * 1.5 else sz
         return body if body * 0.45 <= sz <= body * 1.3 else sz
+
+    # gemeinsame Mittelachse der zentrierten Kopf-/Titelzeilen
+    cent = sorted(((b.get("ebox") or b["bbox"])[0] + (b.get("ebox") or b["bbox"])[2]) / 2
+                  for b in pblocks if b.get("align") == "center" and b.get("role") in ("header", "title"))
+    axis = cent[len(cent) // 2] if cent else None
+    W = page.rect.width
+    margin = W * 0.05
+
+    def limits(y0, y1, x_ref):
+        """Freier Bereich links/rechts von x_ref auf Höhe y0–y1: Seitenrand, Grafiken, senkrechte Linien."""
+        L, Rr = margin, W - margin
+        for g in graphics:
+            if min(y1, g.y1) - max(y0, g.y0) > (y1 - y0) * 0.35:
+                if g.x1 <= x_ref:
+                    L = max(L, g.x1 + 4)
+                elif g.x0 >= x_ref:
+                    Rr = min(Rr, g.x0 - 4)
+        for l in vl:
+            if l[1] < (y0 + y1) / 2 < l[3]:
+                if l[0] <= x_ref:
+                    L = max(L, l[0] + 3)
+                else:
+                    Rr = min(Rr, l[0] - 3)
+        return L, Rr
 
     for b in pblocks:
         tr = b.get("translation") or ""
-        if not tr:
-            # nicht übersetzt (Namen, Stempeltext …): Originalpixel aus dem gereinigten Seitenbild – keine Lesefehler
+        if (not tr and (b.get("graphic") or not reviewed)) or b.get("role") == "name":
+            # Text an/in Grafik (Namen unter dem Stempel) oder ohne Durchsicht: Originalpixel – keine Lesefehler
             if b.get("base") and not b.get("graphic"):
-                vp = b.get("vpad", 0)
-                vp = min(vp, b["size"] * 0.15)
+                vp = min(b.get("vpad", 0), b["size"] * 0.15)
                 _Eraser(base_dir).put(page, dict(b, erase=b["base"]), pymupdf.Rect(b.get("ebox") or b["bbox"]) + (-2, -vp, 2, vp))
             continue
         if b.get("graphic"):
-            # übersetzt: Bildstelle weiß abdecken, dann sauber tippen
-            page.draw_rect(pymupdf.Rect(b["bbox"]) + (-2, -2, 2, 2), color=None, fill=(1, 1, 1), width=0)
+            page.draw_rect(pymupdf.Rect(b.get("ebox") or b["bbox"]) + (-2, -2, 2, 2), color=None, fill=(1, 1, 1), width=0)
         markup = _html(re.sub(r"</?k>", "", tr)) if tr else html.escape(b["text"], quote=False)
-        size = snap(b["size"])
-        r = pymupdf.Rect(b["bbox"])
-        if b.get("single", True):
-            cy = (r.y0 + r.y1) / 2
-            left, right = b.get("side", [0, 0])
-            align = b.get("align", "left")
-            if align == "center":
-                r.x0 -= min(left, right); r.x1 += min(left, right)
-            else:
-                r.x1 += right
-            rect = pymupdf.Rect(r.x0, cy - size * 0.62, r.x1 + 2, cy - size * 0.62 + size * 1.3)
+        size = size_of(b)
+        eb = pymupdf.Rect(b.get("ebox") or b["bbox"])
+        if not b.get("single", True):
+            r = pymupdf.Rect(b["bbox"])
+            put(pymupdf.Rect(r.x0, r.y0 - size * 0.1, r.x1 + 2, r.y1 + b.get("room", size * 0.3)), markup, size, b.get("bold"), "left")
+            continue
+        y0 = _scan_line_y0(b, size, hl)
+        y1 = y0 + size * 1.3
+        align = b.get("align", "left")
+        if align == "center":
+            cx = axis if (axis is not None and b.get("role") in ("header", "title") and abs((eb.x0 + eb.x1) / 2 - axis) < W * 0.12) else (eb.x0 + eb.x1) / 2
+            L, Rr = limits(y0, y1, cx)
+            half = max(4, min(cx - L, Rr - cx))
+            rect = pymupdf.Rect(cx - half, y0, cx + half, y1)
+        elif align == "right":
+            L, Rr = limits(y0, y1, eb.x1 - 1)
+            rect = pymupdf.Rect(L, y0, eb.x1 + 2, y1)
         else:
-            rect = pymupdf.Rect(r.x0, r.y0 - size * 0.1, r.x1 + 2, r.y1 + b.get("room", size * 0.3))
-            align = "left"
+            x0 = b["bbox"][0]
+            L, Rr = limits(y0, y1, x0 + 1)
+            x0 = max(x0, L)  # nie in Logo/Stempel hinein
+            rect = pymupdf.Rect(x0, y0, max(x0 + size, Rr), y1)
         put(rect, markup, size, b.get("bold"), align)
     for st in info.get("statics", []):
         r = pymupdf.Rect(st["bbox"])
-        cy, cx = (r.y0 + r.y1) / 2, (r.x0 + r.x1) / 2
-        size = snap(st["size"])
-        w = max(r.width, size * 0.8 * len(st["text"])) / 2 + size
-        put(pymupdf.Rect(cx - w, cy - size * 0.62, cx + w, cy - size * 0.62 + size * 1.3), html.escape(st["text"], quote=False), size, False, "center")
+        cx = (r.x0 + r.x1) / 2
+        size = body if body * 0.45 <= st["size"] <= body * 1.45 else st["size"]
+        y0 = _scan_line_y0({"bbox": st["bbox"], "words": [[st["text"]] + list(st["bbox"])]}, size, hl)
+        # Zellbreite (zwischen senkrechten Linien) als Platz, Text in der Mitte
+        L, Rr = limits(y0, y0 + size * 1.3, cx)
+        half = max(min(cx - L, Rr - cx), size * 0.6 * len(st["text"]) / 2 + 2)
+        put(pymupdf.Rect(cx - half, y0, cx + half, y0 + size * 1.3), html.escape(st["text"], quote=False), size, st.get("bold", False), "center")
     if note:
         fs = max(7, page.rect.width / 70)
         style = f"font-family: {family}; font-size: {fs}px; color: #666666; text-align: center; font-style: italic;"
@@ -1590,11 +1889,12 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
     doc = open_pdf(in_path)
     with open(blocks_path, encoding="utf-8") as fh:
         blocks = json.load(fh)["blocks"]
-    scanpages = {}
+    allpages = {}
     sp_path = os.path.join(os.path.dirname(os.path.abspath(blocks_path)), "scanpages.json")
-    if layout == "retype" and os.path.exists(sp_path):
+    if os.path.exists(sp_path):
         with open(sp_path, encoding="utf-8") as fh:
-            scanpages = json.load(fh)
+            allpages = json.load(fh)
+    scanpages = allpages if layout == "retype" else {}
     by_page = {}
     for b in blocks:
         # Übersetzung gleich Original (Namen, Zahlen, Stempeltext)? Dann bleibt die Stelle unangetastet.
@@ -1705,9 +2005,10 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
             rect.x1 += 2
             rect.y1 += b.get("room", max(1.0, b["size"] * 0.3))
             if b.get("scanned") and b.get("single"):
-                # gleiche Mitte wie die Originalzeile (sonst sitzt die Übersetzung zu hoch in der Tabellenzelle)
-                cy = (b["bbox"][1] + b["bbox"][3]) / 2
-                rect.y0 = cy - b["size"] * 0.62
+                # in Tabellenzellen mittig zwischen den Linien, sonst auf der Grundlinie des Originals
+                info_a = allpages.get(str(b["page"]))
+                hl_a = _straight_lines(info_a)[0] if info_a else []
+                rect.y0 = _scan_line_y0(b, b["size"], hl_a)
                 rect.y1 = rect.y0 + b["size"] * 1.3
             # einzelne Zeilen (Überschrift, Tabellenzelle): erst seitlich Platz nutzen, passend zur Ausrichtung
             left, right = b.get("side", [0, 0])
@@ -1790,6 +2091,8 @@ def main():
         cmd_blocks(*sys.argv[2:5])
     elif cmd == "scanblocks":
         cmd_scanblocks(*sys.argv[2:5])
+    elif cmd == "scanrefine":
+        cmd_scanrefine(*sys.argv[2:4])
     elif cmd == "apply":
         cmd_apply(*sys.argv[2:7])
     elif cmd == "report":
