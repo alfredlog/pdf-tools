@@ -44,6 +44,22 @@ const LANGUAGES = {
   uk: "Ukrainisch",
 };
 
+// Hinweiszeile oben auf neu gesetzten Scans: macht klar, dass es eine Übersetzung ist (kein verändertes Original)
+const TRANSLATION_NOTE = {
+  de: "Übersetzung des Originaldokuments",
+  en: "Translation of the original document",
+  fr: "Traduction du document original",
+  es: "Traducción del documento original",
+  it: "Traduzione del documento originale",
+  pt: "Tradução do documento original",
+  nl: "Vertaling van het originele document",
+  pl: "Tłumaczenie oryginalnego dokumentu",
+  tr: "Orijinal belgenin çevirisi",
+  ro: "Traducerea documentului original",
+  ru: "Перевод оригинального документа",
+  uk: "Переклад оригінального документа",
+};
+
 // Neuere OpenAI-Modelle (GPT-5 und später) erwarten „max_completion_tokens“ statt „max_tokens“
 // und erlauben oft keine eigene „temperature“ – beim ersten 400-Fehler merken wir uns das pro Modell.
 const NEW_STYLE = new Set();
@@ -561,7 +577,9 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const trFile = path.join(req.jobDir, "translated.json");
       const out = path.join(req.jobDir, "translated.pdf");
       await fsp.writeFile(trFile, JSON.stringify({ blocks }));
-      await run(PYTHON, [script, "apply", file.path, trFile, out]);
+      // Scans: standardmäßig sauber neu gesetzt („retype“); auf Wunsch im Originalbild ersetzt („original“)
+      const layout = req.body.layout === "original" ? "original" : "retype";
+      await run(PYTHON, [script, "apply", file.path, trFile, out, layout, TRANSLATION_NOTE[target] || TRANSLATION_NOTE.en]);
       if (job) progress.delete(job);
       await sendFile(res, out, outName(file.originalname, `_${target.toUpperCase()}`, ".pdf"));
     } catch (e) {

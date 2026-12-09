@@ -499,6 +499,15 @@ module.exports = [
       dropHint: "PDF mit Text, bis zu 30 Seiten",
       options: [
         { type: "select", name: "lang", label: "Übersetzen nach", choices: LANG_CHOICES },
+        {
+          type: "radio",
+          name: "layout",
+          label: "Bei Scans und Fotos",
+          choices: [
+            { value: "retype", label: "Sauber neu gesetzt (empfohlen)", hint: "Weißes Blatt, getippter Text, gerade Tabellenlinien – Logo, Stempel und Unterschriften bleiben als Bild" },
+            { value: "original", label: "Wie das Original", hint: "Der Text wird direkt im gescannten Bild ersetzt" },
+          ],
+        },
         { type: "text", name: "keep", label: "Nicht übersetzen (optional)", placeholder: "z. B. Namen, Firmen, Orte – mit Komma getrennt", maxlength: 400, hint: "Namen von Personen, Firmen und Schulen bleiben ohnehin wie im Original – Orte auch, wenn es in der Zielsprache keinen eigenen Namen gibt. Hier kannst du weitere Begriffe festlegen." },
       ],
     },
@@ -514,6 +523,13 @@ module.exports = [
         p: [
           "Wer eine PDF in ein Übersetzungsprogramm kopiert, verliert Tabellen, Bilder und Formatierung. Hier bleibt die Seite, wie sie ist: Nur der Text wird ausgetauscht. Das eignet sich für Briefe, Formulare, Anleitungen, Zeugnisse zum Verstehen und Unterlagen für Familie oder Kollegen.",
           "Hinweis: Für Behörden brauchst du bei offiziellen Dokumenten meist eine beglaubigte Übersetzung. Die KI-Übersetzung hilft beim Verstehen, ersetzt diese aber nicht.",
+        ],
+      },
+      {
+        h: "Gescannte Dokumente und Handyfotos übersetzen",
+        p: [
+          "Zeugnisse, Notenspiegel, Diplome oder Verträge liegen oft nur als Scan oder Foto vor. PDF Libre erkennt den Text automatisch, richtet schiefe Fotos gerade aus und macht das Papier gleichmäßig weiß.",
+          "Standardmäßig wird die Übersetzung sauber neu gesetzt: getippter Text in einer einheitlichen Schrift, Tabellen mit geraden Linien, Noten und Zahlen an ihrem Platz. Logo, Stempel und Unterschriften werden aus dem Original übernommen. Oben steht dezent „Übersetzung des Originaldokuments“. Wer lieber das Aussehen des Scans behält, wählt „Wie das Original“.",
         ],
       },
     ],

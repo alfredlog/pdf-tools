@@ -152,6 +152,17 @@
             <option value="en">Englisch</option><option value="de">Deutsch</option><option value="fr">Französisch</option><option value="es">Spanisch</option><option value="it">Italienisch</option><option value="pt">Portugiesisch</option><option value="nl">Niederländisch</option><option value="pl">Polnisch</option><option value="tr">Türkisch</option><option value="ro">Rumänisch</option><option value="ru">Russisch</option><option value="uk">Ukrainisch</option>
           </select>
         </div>
+        <fieldset class="field field--choices">
+          <legend>Bei Scans und Fotos</legend>
+          <label class="choice">
+            <input type="radio" name="layout" value="retype" checked>
+            <span class="choice__body"><span class="choice__label">Sauber neu gesetzt (empfohlen)</span><span class="choice__hint">Weißes Blatt, getippter Text, gerade Tabellenlinien – Logo, Stempel und Unterschriften bleiben als Bild</span></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="layout" value="original">
+            <span class="choice__body"><span class="choice__label">Wie das Original</span><span class="choice__hint">Der Text wird direkt im gescannten Bild ersetzt</span></span>
+          </label>
+        </fieldset>
         <div class="field">
           <label for="opt-keep">Nicht übersetzen (optional)</label>
           <input type="text" id="opt-keep" name="keep" placeholder="z. B. Namen, Firmen, Orte – mit Komma getrennt" maxlength="400"><small class="field__hint">Namen von Personen, Firmen und Schulen bleiben ohnehin wie im Original – Orte auch, wenn es in der Zielsprache keinen eigenen Namen gibt. Hier kannst du weitere Begriffe festlegen.</small>
@@ -202,6 +213,9 @@
   <h2>Übersetzen, ohne das Layout zu zerstören</h2>
   <p>Wer eine PDF in ein Übersetzungsprogramm kopiert, verliert Tabellen, Bilder und Formatierung. Hier bleibt die Seite, wie sie ist: Nur der Text wird ausgetauscht. Das eignet sich für Briefe, Formulare, Anleitungen, Zeugnisse zum Verstehen und Unterlagen für Familie oder Kollegen.</p>
   <p>Hinweis: Für Behörden brauchst du bei offiziellen Dokumenten meist eine beglaubigte Übersetzung. Die KI-Übersetzung hilft beim Verstehen, ersetzt diese aber nicht.</p>
+  <h2>Gescannte Dokumente und Handyfotos übersetzen</h2>
+  <p>Zeugnisse, Notenspiegel, Diplome oder Verträge liegen oft nur als Scan oder Foto vor. PDF Libre erkennt den Text automatisch, richtet schiefe Fotos gerade aus und macht das Papier gleichmäßig weiß.</p>
+  <p>Standardmäßig wird die Übersetzung sauber neu gesetzt: getippter Text in einer einheitlichen Schrift, Tabellen mit geraden Linien, Noten und Zahlen an ihrem Platz. Logo, Stempel und Unterschriften werden aus dem Original übernommen. Oben steht dezent „Übersetzung des Originaldokuments“. Wer lieber das Aussehen des Scans behält, wählt „Wie das Original“.</p>
 </section>
 
 <section class="wrap faq" aria-labelledby="faq-title">

@@ -153,6 +153,17 @@
             <option value="en">Englisch</option><option value="de">Deutsch</option><option value="fr">Französisch</option><option value="es">Spanisch</option><option value="it">Italienisch</option><option value="pt">Portugiesisch</option><option value="nl">Niederländisch</option><option value="pl">Polnisch</option><option value="tr">Türkisch</option><option value="ro">Rumänisch</option><option value="ru">Russisch</option><option value="uk">Ukrainisch</option>
           </select>
         </div>
+        <fieldset class="field field--choices">
+          <legend>Bei Scans und Fotos</legend>
+          <label class="choice">
+            <input type="radio" name="layout" value="retype" checked>
+            <span class="choice__body"><span class="choice__label">Sauber neu gesetzt (empfohlen)</span><span class="choice__hint">Weißes Blatt, getippter Text, gerade Tabellenlinien – Logo, Stempel und Unterschriften bleiben als Bild</span></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="layout" value="original">
+            <span class="choice__body"><span class="choice__label">Wie das Original</span><span class="choice__hint">Der Text wird direkt im gescannten Bild ersetzt</span></span>
+          </label>
+        </fieldset>
         <div class="field">
           <label for="opt-keep">Nicht übersetzen (optional)</label>
           <input type="text" id="opt-keep" name="keep" placeholder="z. B. Namen, Firmen, Orte – mit Komma getrennt" maxlength="400"><small class="field__hint">Namen von Personen, Firmen und Schulen bleiben ohnehin wie im Original – Orte auch, wenn es in der Zielsprache keinen eigenen Namen gibt. Hier kannst du weitere Begriffe festlegen.</small>

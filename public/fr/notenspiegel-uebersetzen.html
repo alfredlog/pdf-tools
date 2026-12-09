@@ -153,6 +153,17 @@
             <option value="en">Anglais</option><option value="de">Allemand</option><option value="fr">Français</option><option value="es">Espagnol</option><option value="it">Italien</option><option value="pt">Portugais</option><option value="nl">Néerlandais</option><option value="pl">Polonais</option><option value="tr">Turc</option><option value="ro">Roumain</option><option value="ru">Russe</option><option value="uk">Ukrainien</option>
           </select>
         </div>
+        <fieldset class="field field--choices">
+          <legend>Pour les scans et photos</legend>
+          <label class="choice">
+            <input type="radio" name="layout" value="retype" checked>
+            <span class="choice__body"><span class="choice__label">Document retapé proprement (recommandé)</span><span class="choice__hint">Page blanche, texte tapé, lignes de tableau droites – logo, tampon et signatures conservés en image</span></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="layout" value="original">
+            <span class="choice__body"><span class="choice__label">Comme l’original</span><span class="choice__hint">Le texte est remplacé directement dans l’image scannée</span></span>
+          </label>
+        </fieldset>
         <div class="field">
           <label for="opt-keep">Ne pas traduire (facultatif)</label>
           <input type="text" id="opt-keep" name="keep" placeholder="ex. noms, entreprises, lieux – séparés par des virgules" maxlength="400"><small class="field__hint">Les noms de personnes, d’entreprises et d’écoles restent déjà comme dans l’original – les lieux aussi, sauf s’ils ont un nom propre dans la langue cible. Ajoutez ici d’autres termes.</small>

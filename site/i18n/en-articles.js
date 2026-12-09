@@ -91,6 +91,7 @@ module.exports = {
   ],
   translate: [
     ["Translate without destroying the layout", "If you copy a PDF into a translation program, you lose tables, images and formatting. Here the page stays as it is: only the text is replaced. That works well for letters, forms, manuals, certificates you want to understand and documents for family or colleagues.", "Note: for official documents, authorities usually require a certified translation. The AI translation helps you understand a document but doesn’t replace one."],
+    ["Translate scanned documents and phone photos", "Certificates, transcripts, diplomas or contracts often only exist as a scan or photo. PDF Libre recognizes the text automatically, straightens tilted photos and makes the paper evenly white.", "By default the translation is cleanly retyped: typed text in one consistent font, tables with straight lines, grades and numbers in their place. Logo, stamp and signatures are taken from the original. A discreet line at the top says “Translation of the original document”. If you prefer to keep the look of the scan, choose “Like the original”."],
   ],
   protect: [
     ["How to choose a good password", "The longer, the better: a phrase made of several words like “Blue-Harbour-Coffee-42” is harder to crack than a short password with special characters – and still easy to remember. Don’t use a password you already use for email or online banking.", "Important: we don’t store your password. If you forget it, nobody can open the file again – so keep the unprotected original."],

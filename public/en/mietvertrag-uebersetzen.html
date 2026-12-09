@@ -153,6 +153,17 @@
             <option value="en">English</option><option value="de">German</option><option value="fr">French</option><option value="es">Spanish</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="tr">Turkish</option><option value="ro">Romanian</option><option value="ru">Russian</option><option value="uk">Ukrainian</option>
           </select>
         </div>
+        <fieldset class="field field--choices">
+          <legend>For scans and photos</legend>
+          <label class="choice">
+            <input type="radio" name="layout" value="retype" checked>
+            <span class="choice__body"><span class="choice__label">Cleanly retyped (recommended)</span><span class="choice__hint">White page, typed text, straight table lines – logo, stamp and signatures kept as images</span></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="layout" value="original">
+            <span class="choice__body"><span class="choice__label">Like the original</span><span class="choice__hint">The text is replaced directly in the scanned image</span></span>
+          </label>
+        </fieldset>
         <div class="field">
           <label for="opt-keep">Do not translate (optional)</label>
           <input type="text" id="opt-keep" name="keep" placeholder="e.g. names, companies, places – separated by commas" maxlength="400"><small class="field__hint">Names of people, companies and schools stay as in the original anyway – places too, unless the target language has its own name for them. Add further terms here.</small>

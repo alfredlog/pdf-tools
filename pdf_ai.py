@@ -415,25 +415,27 @@ def _tesseract_words(img_path, langs, psm="3"):
     return words
 
 
+def _along(mask, axis, L):
+    """Pixel, die zu einem Lauf von mindestens L (92 % gefüllt) entlang der Achse gehören – also zu einer Linie."""
+    import numpy as np
+    n = mask.shape[axis]
+    if n <= L:
+        return np.zeros_like(mask)
+    cs = np.concatenate([np.zeros_like(mask.take([0], axis=axis), dtype=np.int32), np.cumsum(mask, axis=axis, dtype=np.int32)], axis=axis)
+    full = (cs.take(range(L, n + 1), axis=axis) - cs.take(range(0, n - L + 1), axis=axis)) >= L * 0.92
+    cf = np.concatenate([np.zeros_like(full.take([0], axis=axis), dtype=np.int32), np.cumsum(full, axis=axis, dtype=np.int32)], axis=axis)
+    idx = np.arange(n)
+    lo, hi = np.clip(idx - L + 1, 0, full.shape[axis]), np.clip(idx + 1, 0, full.shape[axis])
+    return ((cf.take(hi, axis=axis) - cf.take(lo, axis=axis)) > 0) & mask
+
+
 def _remove_rules(gray):
     """Lange waagerechte und senkrechte Linien (Tabellenrahmen, Unterstreichungen) aus dem Bild entfernen.
     Tesseract übersieht sonst ganze Tabellenzeilen und misst die Wörter samt Rahmen (zu hohe Boxen)."""
     import numpy as np
     dark = gray < 150
     L = max(40, gray.shape[1] // 25)
-
-    def along(mask, axis):
-        n = mask.shape[axis]
-        if n <= L:
-            return np.zeros_like(mask)
-        cs = np.concatenate([np.zeros_like(mask.take([0], axis=axis), dtype=np.int32), np.cumsum(mask, axis=axis, dtype=np.int32)], axis=axis)
-        full = (cs.take(range(L, n + 1), axis=axis) - cs.take(range(0, n - L + 1), axis=axis)) >= L * 0.92
-        cf = np.concatenate([np.zeros_like(full.take([0], axis=axis), dtype=np.int32), np.cumsum(full, axis=axis, dtype=np.int32)], axis=axis)
-        idx = np.arange(n)
-        lo, hi = np.clip(idx - L + 1, 0, full.shape[axis]), np.clip(idx + 1, 0, full.shape[axis])
-        return ((cf.take(hi, axis=axis) - cf.take(lo, axis=axis)) > 0) & mask
-
-    m = along(dark, 1) | along(dark, 0)
+    m = _along(dark, 1, L) | _along(dark, 0, L)
     m2 = m.copy()
     m2[1:] |= m[:-1]
     m2[:-1] |= m[1:]
@@ -478,6 +480,208 @@ def _normalize(gray):
     small = g.resize((max(8, g.width // 16), max(8, g.height // 16)), Image.BILINEAR).filter(ImageFilter.MaxFilter(3))
     bg = np.asarray(small.resize(g.size, Image.BILINEAR)).astype(np.float32)
     return np.clip(gray / np.maximum(bg, 40) * 255, 0, 255)
+
+
+def _clean_rgb(img):
+    """Seite „wie aus der Scanner-App“: Hintergrund je Farbkanal ausgleichen (Schatten, gelbliches Papier weg),
+    dann Weiß- und Schwarzpunkt setzen – Papier wird überall reinweiß, Schrift kräftig. Farben (blauer Stempel) bleiben."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    out = np.empty(img.shape, dtype=np.float32)
+    for c in range(3):
+        g = Image.fromarray(img[:, :, c])
+        small = g.resize((max(8, g.width // 16), max(8, g.height // 16)), Image.BILINEAR).filter(ImageFilter.MaxFilter(3))
+        bg = np.asarray(small.resize(g.size, Image.BILINEAR)).astype(np.float32)
+        out[:, :, c] = img[:, :, c] / np.maximum(bg, 40) * 255
+    out = (out - 35) / (232 - 35) * 255  # Papierrauschen → weiß, Schrift dunkler
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _detect_lines(gray, clean=None):
+    """Tabellenrahmen als gerade Linien (Pixel). Alle Linienpixel werden mit der gemeinsamen Neigung der Seite
+    auf eine Achse projiziert; Häufungen ergeben die Linien (auch schief gescannte Rahmen werden durchgehend
+    gerade erkannt, statt in Treppenstücke zu zerfallen). Ergebnis: [(x0, y0, x1, y1, dicke)] waagerecht/senkrecht."""
+    import numpy as np
+    H, W = gray.shape
+    dark = gray < 150
+    L = max(40, W // 25)
+
+    def trace(d):
+        """Waagerechte Linien in Maske d: Läufe je Pixelzeile (3 Zeilen dick betrachtet, damit leicht schiefe
+        Linien nicht in kurze Treppenstufen zerfallen), treppenförmig verbinden, Gerade per Ausgleichsrechnung."""
+        thick = d.copy()
+        thick[1:] |= d[:-1]
+        thick[:-1] |= d[1:]
+        lm = _along(thick, 1, L) & d
+        runs = []
+        for i in np.where(lm.sum(axis=1) >= L * 0.5)[0]:
+            dd = np.diff(np.concatenate([[0], lm[i].astype(np.int8), [0]]))
+            st, en = np.where(dd == 1)[0], np.where(dd == -1)[0]
+            j = 0
+            while j < len(st):
+                a, b = st[j], en[j]
+                while j + 1 < len(st) and st[j + 1] - b <= 8:
+                    j += 1
+                    b = en[j]
+                if b - a >= 20:
+                    runs.append((int(i), int(a), int(b)))
+                j += 1
+        groups = []
+        for r, a, b in sorted(runs):
+            for g in groups:
+                if 0 <= r - g["last"] <= 3 and a <= g["x1"] + 10 and b >= g["x0"] - 10 and abs(r - g["yat"](a, b)) <= 4:
+                    g["runs"].append((r, a, b))
+                    g["last"] = r
+                    g["x0"], g["x1"] = min(g["x0"], a), max(g["x1"], b)
+                    break
+            else:
+                g = {"runs": [(r, a, b)], "last": r, "x0": a, "x1": b}
+                g["yat"] = (lambda gg: (lambda a, b: max(rr for rr, aa, bb in gg["runs"] if aa <= b + 10 and bb >= a - 10) if any(aa <= b + 10 and bb >= a - 10 for rr, aa, bb in gg["runs"]) else gg["last"]))(g)
+                groups.append(g)
+        out = []
+        for g in groups:
+            if g["x1"] - g["x0"] < L * 1.5:
+                continue
+            xs = np.array([(a + b) / 2 for r, a, b in g["runs"]], dtype=float)
+            ys = np.array([r for r, a, b in g["runs"]], dtype=float)
+            wt = np.array([b - a for r, a, b in g["runs"]], dtype=float)
+            if len(set(xs.tolist())) > 1:
+                sl, ic = np.polyfit(xs, ys, 1, w=np.sqrt(wt))
+            else:
+                sl, ic = 0.0, float(np.average(ys, weights=wt))
+            th = wt.sum() / max(1, g["x1"] - g["x0"])
+            resid = np.abs(ys - (ic + sl * xs))
+            if abs(sl) > 0.025 or np.average(resid, weights=wt) > 2.5:
+                continue  # schräg oder zwei verschiedene Linien vermischt → keine Tabellenlinie
+            out.append([float(g["x0"]), float(ic + sl * g["x0"]), float(g["x1"]), float(ic + sl * g["x1"]), float(th)])
+        return out
+
+    hlines = [ln for ln in trace(dark) if H * 0.015 < min(ln[1], ln[3]) and max(ln[1], ln[3]) < H * 0.985]
+    vlines = [[y0, x0, y1, x1, th] for x0, y0, x1, y1, th in trace(dark.T)]
+    vlines = [ln for ln in vlines if W * 0.015 < min(ln[0], ln[2]) and max(ln[0], ln[2]) < W * 0.985]
+    # Stücke derselben Linie (blasser Druck, gewelltes Papier) verbinden: Lücke bis 250 px, Versatz bis 7 px
+    def merge(lines, a0, c0, a1, c1, gapmax=250):
+        lines = sorted(lines, key=lambda l: l[a0])
+        out = []
+        for ln in lines:
+            for o in out:
+                if 0 <= ln[a0] - o[a1] <= gapmax and abs(ln[c0] - o[c1]) <= 7 and abs(ln[c1] - o[c0]) <= max(7, (ln[a1] - o[a0]) * 0.025):
+                    o[a1], o[c1] = ln[a1], ln[c1]
+                    o[4] = (o[4] + ln[4]) / 2
+                    break
+            else:
+                out.append(list(ln))
+        return out
+
+    hlines = merge(hlines, 0, 1, 2, 3)
+    vlines = merge(vlines, 1, 0, 3, 2, gapmax=90)
+    # Enden an die nächste Querlinie heranziehen (saubere Ecken; kurze Lücken am Rahmen schließen)
+    for _ in range(2):
+        for ln in hlines:
+            for e in (0, 2):
+                for vl in vlines:
+                    vxm = (vl[0] + vl[2]) / 2
+                    if abs(ln[e] - vxm) <= 60 and min(vl[1], vl[3]) - 14 <= ln[e + 1] <= max(vl[1], vl[3]) + 14:
+                        ln[e] = vxm
+        for vl in vlines:
+            for e in (1, 3):
+                for ln in hlines:
+                    hym = (ln[1] + ln[3]) / 2
+                    if abs(vl[e] - hym) <= 60 and min(ln[0], ln[2]) - 14 <= vl[e - 1] <= max(ln[0], ln[2]) + 14:
+                        vl[e] = hym
+    # doppelt erkannte, fast deckungsgleiche Linien zu einer zusammenfassen
+    def dedupe(lines, a0, c0, a1, c1):
+        out = []
+        for ln in sorted(lines, key=lambda l: -(l[a1] - l[a0])):
+            for o in out:
+                if abs((ln[c0] + ln[c1]) / 2 - (o[c0] + o[c1]) / 2) <= 9 and min(ln[a1], o[a1]) - max(ln[a0], o[a0]) > -20:
+                    if ln[a0] < o[a0]:
+                        o[a0], o[c0] = ln[a0], ln[c0]
+                    if ln[a1] > o[a1]:
+                        o[a1], o[c1] = ln[a1], ln[c1]
+                    break
+            else:
+                out.append(ln)
+        return out
+
+    hlines = dedupe(hlines, 0, 1, 2, 3)
+    vlines = dedupe(vlines, 1, 0, 3, 2)
+    # Tabellenzeilen, die im Scan nur teilweise sichtbar sind (blasser Druck), bis zum äußeren Rahmen verlängern
+    for ln in hlines:
+        ym = (ln[1] + ln[3]) / 2
+        cover = [vl for vl in vlines if min(vl[1], vl[3]) - 14 <= ym <= max(vl[1], vl[3]) + 14]
+        if len(cover) < 2:
+            continue
+        left = min(cover, key=lambda vl: vl[0] + vl[2])
+        right = max(cover, key=lambda vl: vl[0] + vl[2])
+        lx, rx = (left[0] + left[2]) / 2, (right[0] + right[2]) / 2
+        if rx - lx > 0 and (ln[2] - ln[0]) >= (rx - lx) * 0.25 and lx - 20 <= ln[0] and ln[2] <= rx + 20:
+            sl = (ln[3] - ln[1]) / max(1, ln[2] - ln[0])
+            ln[1], ln[0] = ln[1] + sl * (lx - ln[0]), lx
+            ln[3], ln[2] = ln[3] + sl * (rx - ln[2]), rx
+    return hlines, vlines
+
+
+def _table_cells(hlines, vlines, mh):
+    """Zellen aus erkannten Tabellenlinien: zwischen benachbarten senkrechten Linien und benachbarten
+    waagerechten Linien, die beide die Zelle ganz überspannen."""
+    cells = []
+    vs = sorted(vlines, key=lambda l: (l[0] + l[2]) / 2)
+    hs = sorted(hlines, key=lambda l: (l[1] + l[3]) / 2)
+    for i in range(len(vs) - 1):
+        for j in range(i + 1, len(vs)):
+            xl, xr = (vs[i][0] + vs[i][2]) / 2, (vs[j][0] + vs[j][2]) / 2
+            if xr - xl < mh:
+                continue
+            ys_ok = [h for h in hs if min(h[0], h[2]) <= xl + 8 and max(h[0], h[2]) >= xr - 8]
+            for a, b in zip(ys_ok, ys_ok[1:]):
+                ya, yb = (a[1] + a[3]) / 2, (b[1] + b[3]) / 2
+                ym = (ya + yb) / 2
+                if not (mh * 0.9 <= yb - ya <= mh * 3.5):
+                    continue
+                if not all(min(v[1], v[3]) - 8 <= ym <= max(v[1], v[3]) + 8 for v in (vs[i], vs[j])):
+                    continue
+                # keine senkrechte Linie dazwischen (sonst gehört die Zelle zu einem schmaleren Paar)
+                if any(xl + 4 < (v[0] + v[2]) / 2 < xr - 4 and min(v[1], v[3]) <= ym <= max(v[1], v[3]) for v in vs):
+                    continue
+                cells.append((xl, ya, xr, yb))
+            break  # nur das nächste rechte Nachbarpaar mit Zellen
+    # Zellen, in denen eine Trennlinie fehlt (doppelt so hoch wie üblich), in gleich hohe Zeilen teilen
+    if cells:
+        hts = sorted(c[3] - c[1] for c in cells)
+        med = hts[len(hts) // 2]
+        out = []
+        for xl, ya, xr, yb in cells:
+            n = int(round((yb - ya) / med)) if med else 1
+            if n >= 2 and (yb - ya) > med * 1.6:
+                step = (yb - ya) / n
+                out += [(xl, ya + i * step, xr, ya + (i + 1) * step) for i in range(n)]
+            else:
+                out.append((xl, ya, xr, yb))
+        cells = out
+    return cells
+
+
+def _ocr_cell(crop):
+    """Eine Tabellenzelle als einzelne Zeile lesen, nur Ziffern und Zahlzeichen (Noten, Credits, Summen)."""
+    import numpy as np, tempfile
+    from PIL import Image
+    pad = np.full((crop.shape[0] + 30, crop.shape[1] + 30), 255, dtype=np.uint8)
+    pad[15:-15, 15:-15] = crop.astype(np.uint8)
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+        Image.fromarray(pad).save(tmp.name)
+    try:
+        out = subprocess.run(["tesseract", tmp.name, "-", "--psm", "7", "-c", "tessedit_char_whitelist=0123456789,./%:-", "tsv"],
+                             capture_output=True, text=True, timeout=30).stdout
+    finally:
+        os.unlink(tmp.name)
+    parts = []
+    for row in out.splitlines()[1:]:
+        c = row.split("\t")
+        if len(c) >= 12 and c[0] == "5" and c[11].strip() and float(c[10]) >= 40:
+            parts.append(c[11].strip())
+    txt = " ".join(parts)
+    return txt if re.search(r"[0-9]", txt) else ""
 
 
 def _skew_angle(words):
@@ -550,6 +754,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
     import numpy as np
     doc = open_pdf(in_path)
     blocks = []
+    scanpages = {}
     for pno, page in enumerate(doc.pages(0, min(doc.page_count, MAX_TRANSLATE_PAGES))):
         zoom = 3000 / max(page.rect.width, page.rect.height)  # lange Seite ≈ 3000 px (A4 ≈ 260 dpi)
         pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False)
@@ -563,11 +768,35 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             pil = Image.fromarray(img).rotate(angle, resample=Image.BICUBIC, fillcolor=tuple(int(x) for x in np.percentile(img.reshape(-1, 3), 90, axis=0)))
             img = np.asarray(pil).copy()
             gray = img.mean(axis=2)
-            base_name = f"scanbase_{pno}.jpg"
-            pil.save(os.path.join(os.path.dirname(os.path.abspath(out_path)), base_name), quality=90)
+        # ganze Seite reinigen (weißes Papier überall) – radierte Stellen fallen dann nicht mehr als hellere Flecken auf
+        raw_gray = gray
+        img = _clean_rgb(img)
+        gray = img.mean(axis=2)
+        base_name = f"scanbase_{pno}.jpg"
+        Image.fromarray(img).save(os.path.join(os.path.dirname(os.path.abspath(out_path)), base_name), quality=88)
         clean = _remove_rules(gray)
-        # Originalbild und ausgeglichenes Bild lesen und zusammenführen – jede Variante findet andere Zeilen
-        words = _dedupe(_ocr_words(_remove_rules(gray), langs) + _ocr_words(_remove_rules(_normalize(gray)), langs))
+        hlines, vlines = _detect_lines(gray, clean)
+        # Pixelband entlang der erkannten Tabellenlinien: wird beim Radieren geschützt (Fassung A)
+        # und in der neu gesetzten Fassung durch Vektorlinien ersetzt (gerade Kanten im Logo zählen nicht dazu)
+        band = np.zeros(gray.shape, dtype=bool)
+        for x0_, y0_, x1_, y1_, th_ in hlines:
+            n = int(x1_ - x0_) + 1
+            xs = np.linspace(x0_, x1_, n).astype(int)
+            ys = np.linspace(y0_, y1_, n)
+            w_ = int(th_ / 2 + 5)
+            for dy in range(-w_, w_ + 1):
+                yy = np.clip((ys + dy).astype(int), 0, gray.shape[0] - 1)
+                band[yy, np.clip(xs, 0, gray.shape[1] - 1)] = True
+        for x0_, y0_, x1_, y1_, th_ in vlines:
+            n = int(y1_ - y0_) + 1
+            ys = np.linspace(y0_, y1_, n).astype(int)
+            xs = np.linspace(x0_, x1_, n)
+            w_ = int(th_ / 2 + 5)
+            for dx in range(-w_, w_ + 1):
+                xx = np.clip((xs + dx).astype(int), 0, gray.shape[1] - 1)
+                band[np.clip(ys, 0, gray.shape[0] - 1), xx] = True
+        # gereinigtes und rohes Bild lesen und zusammenführen – jede Variante findet andere Zeilen
+        words = _dedupe(_ocr_words(clean, langs) + _ocr_words(_remove_rules(raw_gray), langs))
         k = 1 / zoom  # Pixel → PDF-Punkte
         good = []
         for w in words:
@@ -604,23 +833,68 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     break
             else:
                 rows.append({"cy": cy, "ws": [w]})
+        def vline_between(xa, xb, ya, yb):
+            for vl in vlines:
+                vx = (vl[0] + vl[2]) / 2
+                if xa - 2 < vx < xb + 2 and min(vl[1], vl[3]) < (ya + yb) / 2 < max(vl[1], vl[3]):
+                    return True
+            return False
+
         segs = []
         for r in rows:
             ws = sorted(r["ws"], key=lambda w: w["x0"])
             h = sorted(w["y1"] - w["y0"] for w in ws)[len(ws) // 2]
             cur = [ws[0]]
             for w in ws[1:]:
-                if w["x0"] - cur[-1]["x1"] > max(h * 1.6, 12):
+                if w["x0"] - cur[-1]["x1"] > max(h * 1.6, 12) or vline_between(cur[-1]["x1"], w["x0"], w["y0"], w["y1"]):
                     segs.append((None, cur))
                     cur = [w]
                 else:
                     cur.append(w)
             segs.append((None, cur))
-        units = []
+
+        # Stücke derselben Zeile wieder verbinden, wenn nur eine Wortlücke dazwischen liegt und kein Tabellenstrich
+        # (die Erkennung teilt z. B. „Mathématiques | préliminaires“ oder „Le | Secrétaire …“)
+        segs = [ws for _, ws in segs]
+        changed = True
+        while changed:
+            changed = False
+            segs.sort(key=lambda ws: min(w["x0"] for w in ws))
+            for i, a in enumerate(segs):
+                ax0, ay0 = min(w["x0"] for w in a), min(w["y0"] for w in a)
+                ax1, ay1 = max(w["x1"] for w in a), max(w["y1"] for w in a)
+                for j, b in enumerate(segs):
+                    if i == j:
+                        continue
+                    bx0, by0 = min(w["x0"] for w in b), min(w["y0"] for w in b)
+                    bx1, by1 = max(w["x1"] for w in b), max(w["y1"] for w in b)
+                    hh = max(ay1 - ay0, by1 - by0, mh)
+                    ov = min(ay1, by1) - max(ay0, by0)
+                    gap = bx0 - ax1
+                    ta, tb = " ".join(w["text"] for w in a), " ".join(w["text"] for w in b)
+                    numeric = not re.search(r"[A-Za-zÀ-ÿ]", ta) or not re.search(r"[A-Za-zÀ-ÿ]", tb)
+                    if -hh * 0.3 < gap < hh * 2.2 and ov > min(ay1 - ay0, by1 - by0) * 0.4 and not numeric and not vline_between(ax1, bx0, max(ay0, by0), min(ay1, by1)):
+                        segs[i] = a + b
+                        del segs[j]
+                        changed = True
+                        break
+                if changed:
+                    break
+        segs = [(None, ws) for ws in segs]
+        units, statics = [], []
         for key, ws in segs:
-            text = " ".join(w["text"] for w in ws)
+            text = " ".join(w["text"] for w in sorted(ws, key=lambda w: w["x0"]))
             letters = len(re.findall(r"[A-Za-zÀ-ÿ]", text))
-            if letters < 3 or sum(w["conf"] for w in ws) / len(ws) < 65:
+            conf = sum(w["conf"] for w in ws) / len(ws)
+            if letters < 3 or conf < 65:
+                digits = re.fullmatch(r"[0-9][0-9.,/%:+\-]*", text) is not None
+                sx, sy = (min(w["x0"] for w in ws) + max(w["x1"] for w in ws)) / 2, (min(w["y0"] for w in ws) + max(w["y1"] for w in ws)) / 2
+                in_table = sum(1 for vl in vlines if min(vl[1], vl[3]) < sy < max(vl[1], vl[3])) >= 2 and \
+                    any((vl[0] + vl[2]) / 2 < sx for vl in vlines) and any((vl[0] + vl[2]) / 2 > sx for vl in vlines)
+                if (digits and conf >= (55 if in_table else 80)) or (in_table and letters >= 2 and conf >= 85):
+                    # Zahlen/Kürzel: für die neu gesetzte Fassung merken (dort werden sie mit getippt)
+                    statics.append({"text": text, "box": [min(w["x0"] for w in ws), min(w["y0"] for w in ws), max(w["x1"] for w in ws), max(w["y1"] for w in ws)],
+                                    "h": sorted(_ink_height(clean, w) for w in ws)[-1], "conf": conf})
                 continue  # Zahlen, Kürzel, unsichere Stellen: Bild bleibt unverändert
             ys0 = sorted(w["y0"] for w in ws)
             ys1 = sorted(w["y1"] for w in ws)
@@ -628,6 +902,58 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             # Höhe: höchstes Wort der Zeile (Ober- bis Unterlänge) – nicht die Gesamtbox, die bei schiefen Fotos wächst
             hs = sorted(_ink_height(clean, w) for w in ws)
             units.append({"key": key, "box": box, "text": text, "h": hs[-1] if len(hs) < 3 else hs[-2], "n": len(ws), "ws": ws})
+        # Tabellenzellen ohne Text (Noten, Credits): Inhalt einzeln als Zahl lesen – für die neu gesetzte Fassung
+        cells = _table_cells(hlines, vlines, mh)
+        cell_statics = []
+        for cx0, cy0, cx1, cy1 in cells:
+            ix0, iy0, ix1, iy1 = int(cx0 + 6), int(cy0 + 5), int(cx1 - 6), int(cy1 - 5)
+            if ix1 - ix0 < 10 or iy1 - iy0 < 10:
+                continue
+            if any(min(u["box"][2], ix1) - max(u["box"][0], ix0) > 4 and min(u["box"][3], iy1) - max(u["box"][1], iy0) > 4 for u in units):
+                continue
+            inkc = clean[iy0:iy1, ix0:ix1] < 128
+            if inkc.sum() < 30:
+                continue
+            ys_, xs_ = np.nonzero(inkc)
+            box = [ix0 + int(xs_.min()), iy0 + int(ys_.min()), ix0 + int(xs_.max()) + 1, iy0 + int(ys_.max()) + 1]
+            inside = [st for st in statics if box[0] - 6 <= (st["box"][0] + st["box"][2]) / 2 <= box[2] + 6 and box[1] - 6 <= (st["box"][1] + st["box"][3]) / 2 <= box[3] + 6]
+            txt = " ".join(st["text"] for st in inside if st.get("conf", 0) >= 80)
+            if not txt:
+                txt = _ocr_cell(clean[iy0:iy1, ix0:ix1])
+            if txt:
+                # in der Zellmitte setzen (Noten stehen zentriert); Höhe = Ziffernhöhe
+                cxm, cym = (cx0 + cx1) / 2, (box[1] + box[3]) / 2
+                half = (box[2] - box[0]) / 2
+                cell_statics.append({"text": txt, "box": [int(cxm - half), box[1], int(cxm + half), box[3]], "h": min(box[3] - box[1], mh * 1.2), "cell": [ix0, iy0, ix1, iy1], "incell": True})
+        if cells:
+            def in_cell(st):
+                cx, cy = (st["box"][0] + st["box"][2]) / 2, (st["box"][1] + st["box"][3]) / 2
+                return any(c[0] < cx < c[2] and c[1] < cy < c[3] for c in cells)
+            statics = [st for st in statics if not in_cell(st) and (st["box"][2] - st["box"][0]) < max(1, len(st["text"])) * mh * 1.3] + cell_statics
+        # Zeilen mitten in Stempel/Unterschrift/Logo: viel fremde Tinte rundherum → eher Fehlerkennung, nicht anfassen
+        inkm = (clean < 200).copy()
+        for u in units:
+            bx0, by0, bx1, by1 = u["box"]
+            inkm[max(0, by0 - 2):by1 + 2, max(0, bx0 - 2):bx1 + 2] = False
+        kept = []
+        for u in units:
+            bx0, by0, bx1, by1 = u["box"]
+            hh = max(by1 - by0, 1)
+            env = inkm[max(0, by0 - hh):by1 + hh, max(0, bx0 - hh):bx1 + hh]
+            dens = float(env.mean()) if env.size else 0
+            conf = sum(w["conf"] for w in u["ws"]) / len(u["ws"])
+            if os.environ.get("SCANDBG"):
+                print(round(dens, 3), round(conf), u["text"][:40], file=sys.stderr)
+            if dens > 0.06 and conf < 88:
+                continue
+            ux, uy = (bx0 + bx1) / 2, (by0 + by1) / 2
+            if any(c[0] < ux < c[2] and c[1] - hh < uy < c[3] + hh for c in cells) or \
+                    sum(1 for vl in vlines if min(vl[1], vl[3]) < uy < max(vl[1], vl[3]) and ((vl[0] + vl[2]) / 2 < ux)) >= 1 and \
+                    sum(1 for vl in vlines if min(vl[1], vl[3]) < uy < max(vl[1], vl[3]) and ((vl[0] + vl[2]) / 2 > ux)) >= 1:
+                dens = 0.0  # in einer Tabelle: Linienreste sind keine Grafik
+            u["dens"] = dens
+            kept.append(u)
+        units = kept
         units.sort(key=lambda u: (u["box"][1], u["box"][0]))
         # 3) Fließtext: Zeile läuft bis (fast) zum rechten Rand → mit der nächsten Zeile verbinden
         right = max(u["box"][2] for u in units) if units else 0
@@ -645,7 +971,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     m["text"] += " " + u["text"]
                     m["ws"] += u["ws"]
                     continue
-            merged.append({"key": u["key"], "lines": [u["box"]], "text": u["text"], "h": u["h"], "hs": [u["h"]], "ws": list(u["ws"])})
+            merged.append({"key": u["key"], "lines": [u["box"]], "text": u["text"], "h": u["h"], "hs": [u["h"]], "ws": list(u["ws"]), "dens": u.get("dens", 0)})
         page_mid = pix.width / 2
         outdir = os.path.dirname(os.path.abspath(out_path))
         erased = img.copy()  # Seitenbild, in dem nur die erkannten Schriftpixel mit Papierfarbe übermalt sind
@@ -778,6 +1104,8 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             rule2[1:] |= rule[:-1]
             rule2[:-1] |= rule[1:]
             dil &= ~rule2
+            # Tabellenrahmen nie anradieren: Linienpixel (von der Linienentfernung erkannt) entlang erkannter Linien
+            dil &= ~(band[py0:py1, px0:px1] & (gray[py0:py1, px0:px1] < 150) & (clean[py0:py1, px0:px1] >= 250))
             # nicht in fremde Zeilen hineinradieren
             for other in merged:
                 if other is m:
@@ -812,7 +1140,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                 "color": "#%02x%02x%02x" % tuple(int(c) for c in ink), "font": "Helvetica", "bold": False, "italic": False,
                 "underline": False, "strike": False, "serif": False, "mono": False, "align": align, "single": len(m["lines"]) == 1,
                 "decos": [], "palette": {}, "scanned": True, "paper": paper, "density": density, "stroke": round(stroke, 3), "room": round(m["h"] * k * 0.2, 2),
-                "erase": erase_name, "zoom": zoom, "vpad": round(max(ext, y0 - py0, py1 - y1) * k, 2), "base": base_name,
+                "erase": erase_name, "zoom": zoom, "graphic": m.get("dens", 0) > 0.025, "vpad": round(max(ext, y0 - py0, py1 - y1) * k, 2), "base": base_name,
                 "words": [[w["text"], round(w["x0"] * k, 2), round(w["y0"] * k, 2), round(w["x1"] * k, 2), round(w["y1"] * k, 2)] for w in sorted(m["ws"], key=lambda w: (w["y0"] // max(1, m["h"]), w["x0"]))],
             })
         Image.fromarray(erased).save(os.path.join(outdir, erase_name), quality=92)
@@ -828,7 +1156,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         if page_units:
             body = sorted(b["size"] for b in page_units)[len(page_units) // 2]
             for b in page_units:
-                if body * 0.6 <= b["size"] <= body * 1.45:
+                if body * 0.4 <= b["size"] <= body * 1.45:
                     b["size"] = round(body, 1)
         if page_units:
             med = sorted(b["density"] for b in page_units)[len(page_units) // 2]
@@ -840,8 +1168,117 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     maj = sum(b["bold"] for b in grp) * 2 > len(grp)
                     for b in grp:
                         b["bold"] = maj
+        # Linksbündige Zeilen einer Spalte beginnen gleich weit links (die Erkennung verschiebt Kästen um ein paar Pixel)
+        lefts = [b for b in page_units if b["single"] and b["align"] == "left"]
+        for b in page_units:
+            b["ebox"] = list(b["bbox"])  # Originalposition zum Radieren (bbox kann gleich verschoben werden)
+        for b in lefts:
+            col = [o["bbox"][0] for o in lefts if abs(o["bbox"][0] - b["bbox"][0]) < b["size"] * 0.9]
+            if len(col) >= 3:
+                b["bbox"][0] = round(sorted(col)[len(col) // 2], 2)
+        # Platz links/rechts bis zum nächsten Tabellenstrich, Nachbartext oder Seitenrand (für längere Übersetzungen)
+        others_px = [[min(x[0] for x in m["lines"]), min(x[1] for x in m["lines"]), max(x[2] for x in m["lines"]), max(x[3] for x in m["lines"])] for m in merged] + [st["box"] for st in statics]
+        for b in page_units:
+            if not b["single"]:
+                continue
+            x0, y0, x1, y1 = [v / k for v in b["bbox"]]
+            cy = (y0 + y1) / 2
+            lim_l, lim_r = pix.width * 0.05, pix.width * 0.95
+            for vl in vlines:
+                vx = (vl[0] + vl[2]) / 2
+                if min(vl[1], vl[3]) < cy < max(vl[1], vl[3]):
+                    if vx <= x0 + 2:
+                        lim_l = max(lim_l, vx)
+                    elif vx >= x1 - 2:
+                        lim_r = min(lim_r, vx)
+            for o in others_px:
+                if o[1] < y1 and o[3] > y0 and not (o[0] >= x0 - 1 and o[2] <= x1 + 1):
+                    if o[2] <= x0:
+                        lim_l = max(lim_l, o[2])
+                    elif o[0] >= x1:
+                        lim_r = min(lim_r, o[0])
+            gap = b["size"] / k * 0.4
+            b["side"] = [round(max(0, x0 - lim_l - gap) * k, 2), round(max(0, lim_r - x1 - gap) * k, 2)]
+        # Fassung „neu gesetzt“: Grafikebene (Logo, Stempel, Unterschriften – ohne Schrift und ohne Tabellenlinien),
+        # Linien als Vektoren und die Zahlen/Kürzel zum Mittippen
+        gfx = erased.copy()
+        gfx[band & (gfx.mean(axis=2) < 230)] = 255
+        for st in statics:
+            sx0, sy0, sx1, sy1 = st["box"]
+            sx0, sy0, sx1, sy1 = max(0, sx0 - 4), max(0, sy0 - 6), min(pix.width, sx1 + 4), min(pix.height, sy1 + 6)
+            sub = gfx[sy0:sy1, sx0:sx1]
+            sub[sub.mean(axis=2) < 215] = 255
+        # Text, der neu getippt wird: alle Tinte in seinen Zeilenkästen weg (auch Reste, die die Erkennung nicht sicher las)
+        for st in statics:
+            if st.get("cell"):
+                c = st["cell"]
+                gfx[c[1]:c[3], c[0]:c[2]] = 255
+        for m in merged:
+            if m.get("dens", 0) > 0.025:
+                # Text in/an Grafik (Stempel, Unterschrift): Originalpixel bleiben; wird er übersetzt, deckt die
+                # neu gesetzte Fassung ihn ab
+                for lb in m["lines"]:
+                    gfx[max(0, lb[1] - 4):lb[3] + 4, max(0, lb[0] - 4):lb[2] + 4] = img[max(0, lb[1] - 4):lb[3] + 4, max(0, lb[0] - 4):lb[2] + 4]
+                continue
+            for lb in m["lines"]:
+                hh = (lb[3] - lb[1]) * 0.2
+                gfx[max(0, int(lb[1] - hh)):int(lb[3] + hh), max(0, lb[0] - 4):lb[2] + 4] = 255
+        g2 = gfx.mean(axis=2)
+        ink = g2 <= 205
+        # Reste von Tabellenlinien (kurze, dünne waagerechte/senkrechte Stücke) im Tabellenbereich entfernen
+        # Tabellenbereich = Ausdehnung der senkrechten Rahmenlinien (Logo, Stempel, Unterschriften liegen außerhalb)
+        allx = [v for ln in vlines for v in (ln[0], ln[2])]
+        ally = [v for ln in vlines for v in (ln[1], ln[3])]
+        if len(vlines) >= 2:
+            tx0, tx1 = int(max(0, min(allx) - 15)), int(min(pix.width, max(allx) + 15))
+            ty0, ty1 = int(max(0, min(ally) - 15)), int(min(pix.height, max(ally) + 15))
+            sub = ink[ty0:ty1, tx0:tx1]
+            thin = np.zeros_like(sub)
+            for ax in (0, 1):  # ax 0: waagerechte Stücke (geringe Höhe), ax 1: senkrechte
+                m_ = sub if ax == 0 else sub.T
+                th_ = thin if ax == 0 else thin.T
+                # Dicke senkrecht zur Linie: Tinte innerhalb ±4 Pixel, aber nicht ±8 → dünner Strich
+                up = np.zeros_like(m_)
+                up[8:] |= m_[:-8]; up[:-8] |= m_[8:]
+                cand = m_ & ~up
+                for i in range(cand.shape[0]):
+                    row = cand[i]
+                    if row.sum() < 25:
+                        continue
+                    d = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+                    for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0]):
+                        if b - a >= 25:
+                            th_[max(0, i - 5):i + 6, a:b] |= m_[max(0, i - 5):i + 6, a:b]
+            gfx[ty0:ty1, tx0:tx1][thin] = 255
+            ink[ty0:ty1, tx0:tx1] &= ~thin
+        # einzelne Punkte/Krümel entfernen: nur Tinte behalten, wo in der Umgebung genug Tinte ist
+        B = 16
+        hb, wb = ink.shape[0] // B, ink.shape[1] // B
+        cnt = ink[: hb * B, : wb * B].reshape(hb, B, wb, B).sum(axis=(1, 3))
+        nb = cnt.copy()
+        nb[1:] += cnt[:-1]; nb[:-1] += cnt[1:]; nb[:, 1:] += cnt[:, :-1]; nb[:, :-1] += cnt[:, 1:]
+        keep = np.repeat(np.repeat(nb >= 40, B, axis=0), B, axis=1)
+        full = np.zeros_like(ink); full[: hb * B, : wb * B] = keep
+        mx, my = int(pix.width * 0.025), int(pix.height * 0.02)  # Scannerränder/Schatten am Blattrand
+        full[:my] = False; full[-my:] = False; full[:, :mx] = False; full[:, -mx:] = False
+        gfx[~full & (g2 < 250)] = 255
+        gfx_name = f"scangfx_{pno}.jpg"
+        Image.fromarray(gfx).save(os.path.join(outdir, gfx_name), quality=85)
+        serif_p = bool(page_units and page_units[0]["serif"])
+        body_p = sorted(b["size"] for b in page_units)[len(page_units) // 2] if page_units else 10
+        scanpages[str(pno)] = {
+            "gfx": gfx_name, "zoom": zoom,
+            "hlines": [[round(v * k, 2) for v in ln[:4]] + [round(max(0.5, ln[4] * k), 2)] for ln in hlines],
+            "vlines": [[round(v * k, 2) for v in ln[:4]] + [round(max(0.5, ln[4] * k), 2)] for ln in vlines],
+            "statics": [{"text": st["text"], "bbox": [round(v * k, 2) for v in st["box"]],
+                         "size": round(body_p if st.get("incell") or 0.6 * body_p <= st["h"] * k * 0.95 <= 1.45 * body_p else st["h"] * k * 0.95, 1),
+                         "bold": False} for st in statics],
+            "serif": serif_p,
+        }
     with open(out_path, "w", encoding="utf-8") as fh:
         json.dump({"blocks": blocks, "pageCount": doc.page_count, "maxPages": MAX_TRANSLATE_PAGES}, fh, ensure_ascii=False)
+    with open(os.path.join(os.path.dirname(os.path.abspath(out_path)), "scanpages.json"), "w", encoding="utf-8") as fh:
+        json.dump(scanpages, fh)
 
 
 # ---------------------------------------------------------------------------- Schriften für die Übersetzung
@@ -1055,10 +1492,109 @@ class _Eraser:
         page.insert_image(pymupdf.Rect(box[0] / z, box[1] / z, box[2] / z, box[3] / z), stream=buf.getvalue())
 
 
-def cmd_apply(in_path, blocks_path, out_path):
+def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
+    """Fassung „neu gesetzt“ für eine gescannte Seite: weißes Blatt, Logo/Stempel/Unterschriften als Bild an
+    ihrer Stelle, Tabellenrahmen als gerade Linien, sämtlicher Text (übersetzt, Namen, Zahlen) sauber getippt
+    in EINER Schriftfamilie und einheitlichen Größen."""
+    page.add_redact_annot(page.rect, fill=(1, 1, 1))
+    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
+    page.insert_image(page.rect, filename=os.path.join(base_dir, info["gfx"]))
+    ink = (0.1, 0.1, 0.1)
+
+    def through_text(x0, y0, x1, y1):
+        # eine „Linie“ quer durch die Mitte einer Textzeile ist ein Erkennungsfehler (Unterstreichung, Rest)
+        for b in pblocks:
+            bx0, by0, bx1, by1 = (b.get("ebox") or b["bbox"])
+            hh = by1 - by0
+            ym = y0 + (y1 - y0) * (max(bx0, min(x0, x1)) - x0) / max(1e-6, (x1 - x0) or 1e-6) if x1 != x0 else (y0 + y1) / 2
+            ov = min(bx1, max(x0, x1)) - max(bx0, min(x0, x1))
+            if ov > (bx1 - bx0) * 0.5 and by0 + hh * 0.3 < ym < by1 - hh * 0.15:
+                return True
+        return False
+
+    widest = max([abs(l[2] - l[0]) for l in info.get("hlines", [])] or [1])
+    for x0, y0, x1, y1, th in info.get("hlines", []):
+        if abs(x1 - x0) > widest * 0.6 or not through_text(x0, y0, x1, y1):
+            page.draw_line((x0, y0), (x1, y1), color=ink, width=min(1.6, max(0.6, th)))
+    for x0, y0, x1, y1, th in info.get("vlines", []):
+        page.draw_line((x0, y0), (x1, y1), color=ink, width=min(1.6, max(0.6, th)))
+    serif = info.get("serif")
+    probe = {"font": "Times" if serif else "Helvetica", "serif": serif, "mono": False}
+    allchars = set()
+    for b in pblocks:
+        allchars.update(c for c in (b.get("translation") or b["text"]) if not c.isspace())
+    for st in info.get("statics", []):
+        allchars.update(st["text"])
+    family = fonts.family_for(probe, allchars | chars)
+    css = "\n".join(fonts.css)
+
+    def put(rect, markup, size, bold, align):
+        style = (f"font-family: {family}; font-size: {size}px; color: #1a1a1a; text-align: {align};"
+                 f" font-weight: {'bold' if bold else 'normal'}; line-height: 1.15;")
+        try:
+            page.insert_htmlbox(rect, f'<div style="{style}">{markup}</div>', css=css, archive=fonts.archive)
+        except (OverflowError, ValueError):
+            pass
+
+    # einheitliche Größen: alles nahe an der Grundschrift bekommt genau die Grundschrift
+    singles = sorted(b["size"] for b in pblocks if b.get("single", True)) or [10]
+    body = singles[len(singles) // 2]
+
+    def snap(sz):
+        return body if body * 0.45 <= sz <= body * 1.3 else sz
+
+    for b in pblocks:
+        tr = b.get("translation") or ""
+        if not tr:
+            # nicht übersetzt (Namen, Stempeltext …): Originalpixel aus dem gereinigten Seitenbild – keine Lesefehler
+            if b.get("base") and not b.get("graphic"):
+                vp = b.get("vpad", 0)
+                vp = min(vp, b["size"] * 0.15)
+                _Eraser(base_dir).put(page, dict(b, erase=b["base"]), pymupdf.Rect(b.get("ebox") or b["bbox"]) + (-2, -vp, 2, vp))
+            continue
+        if b.get("graphic"):
+            # übersetzt: Bildstelle weiß abdecken, dann sauber tippen
+            page.draw_rect(pymupdf.Rect(b["bbox"]) + (-2, -2, 2, 2), color=None, fill=(1, 1, 1), width=0)
+        markup = _html(re.sub(r"</?k>", "", tr)) if tr else html.escape(b["text"], quote=False)
+        size = snap(b["size"])
+        r = pymupdf.Rect(b["bbox"])
+        if b.get("single", True):
+            cy = (r.y0 + r.y1) / 2
+            left, right = b.get("side", [0, 0])
+            align = b.get("align", "left")
+            if align == "center":
+                r.x0 -= min(left, right); r.x1 += min(left, right)
+            else:
+                r.x1 += right
+            rect = pymupdf.Rect(r.x0, cy - size * 0.62, r.x1 + 2, cy - size * 0.62 + size * 1.3)
+        else:
+            rect = pymupdf.Rect(r.x0, r.y0 - size * 0.1, r.x1 + 2, r.y1 + b.get("room", size * 0.3))
+            align = "left"
+        put(rect, markup, size, b.get("bold"), align)
+    for st in info.get("statics", []):
+        r = pymupdf.Rect(st["bbox"])
+        cy, cx = (r.y0 + r.y1) / 2, (r.x0 + r.x1) / 2
+        size = snap(st["size"])
+        w = max(r.width, size * 0.8 * len(st["text"])) / 2 + size
+        put(pymupdf.Rect(cx - w, cy - size * 0.62, cx + w, cy - size * 0.62 + size * 1.3), html.escape(st["text"], quote=False), size, False, "center")
+    if note:
+        fs = max(7, page.rect.width / 70)
+        style = f"font-family: {family}; font-size: {fs}px; color: #666666; text-align: center; font-style: italic;"
+        try:
+            page.insert_htmlbox(pymupdf.Rect(36, fs * 1.2, page.rect.width - 36, fs * 3.2), f'<div style="{style}">{html.escape(note)}</div>', css=css, archive=fonts.archive)
+        except (OverflowError, ValueError):
+            pass
+
+
+def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
     doc = open_pdf(in_path)
     with open(blocks_path, encoding="utf-8") as fh:
         blocks = json.load(fh)["blocks"]
+    scanpages = {}
+    sp_path = os.path.join(os.path.dirname(os.path.abspath(blocks_path)), "scanpages.json")
+    if layout == "retype" and os.path.exists(sp_path):
+        with open(sp_path, encoding="utf-8") as fh:
+            scanpages = json.load(fh)
     by_page = {}
     for b in blocks:
         # Übersetzung gleich Original (Namen, Zahlen, Stempeltext)? Dann bleibt die Stelle unangetastet.
@@ -1075,6 +1611,11 @@ def cmd_apply(in_path, blocks_path, out_path):
             key = (_family(b.get("font")), b.get("mono"), b.get("serif"))
             chars.setdefault(key, set()).update(c for c in re.sub(r"<[^>]*>", "", html.unescape(b["translation"])) if not c.isspace())
     eraser = _Eraser(os.path.dirname(os.path.abspath(blocks_path)))
+    for key, info in scanpages.items():
+        pno = int(key)
+        pblocks = [b for b in blocks if b["page"] == pno and b.get("scanned")]
+        _retype_page(doc[pno], pblocks, info, fonts, chars.get(("times" if info.get("serif") else "helvetica", False, info.get("serif")), set()), note, eraser.base_dir)
+        by_page.pop(pno, None)
     for pno, items in by_page.items():
         page = doc[pno]
         # Zeilen, die NICHT neu geschrieben werden (Zahlen, Namen, unverändert) – deren Schrift darf nicht verschwinden
@@ -1102,7 +1643,7 @@ def cmd_apply(in_path, blocks_path, out_path):
         pix = None
         redacted = False
         for b in items:
-            rects = b["_split"][0] if b["_split"] else [pymupdf.Rect(b["bbox"])]
+            rects = b["_split"][0] if b["_split"] else [pymupdf.Rect(b.get("ebox") or b["bbox"]) | pymupdf.Rect(b["bbox"])]
             if b.get("scanned") and b.get("erase"):
                 vp = b.get("vpad", 0)
                 others = [pymupdf.Rect(o["bbox"]) for o in page_blocks]
@@ -1163,6 +1704,11 @@ def cmd_apply(in_path, blocks_path, out_path):
             rect = pymupdf.Rect(b["bbox"])
             rect.x1 += 2
             rect.y1 += b.get("room", max(1.0, b["size"] * 0.3))
+            if b.get("scanned") and b.get("single"):
+                # gleiche Mitte wie die Originalzeile (sonst sitzt die Übersetzung zu hoch in der Tabellenzelle)
+                cy = (b["bbox"][1] + b["bbox"][3]) / 2
+                rect.y0 = cy - b["size"] * 0.62
+                rect.y1 = rect.y0 + b["size"] * 1.3
             # einzelne Zeilen (Überschrift, Tabellenzelle): erst seitlich Platz nutzen, passend zur Ausrichtung
             left, right = b.get("side", [0, 0])
             align = b.get("align", "left")
@@ -1245,7 +1791,7 @@ def main():
     elif cmd == "scanblocks":
         cmd_scanblocks(*sys.argv[2:5])
     elif cmd == "apply":
-        cmd_apply(*sys.argv[2:5])
+        cmd_apply(*sys.argv[2:7])
     elif cmd == "report":
         cmd_report(*sys.argv[2:5])
     else:
