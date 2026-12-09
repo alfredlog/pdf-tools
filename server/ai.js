@@ -74,7 +74,8 @@ Gib für JEDE ID zurück, was an genau dieser Stelle tatsächlich gedruckt steht
 - "role": eine von "header" (Kopf mit Institution/Adresse), "title" (Dokumenttitel), "field" (Angabe wie Name, Datum, Nummer), "table" (Inhalt einer Tabellenzelle), "text" (Fließtext, Datum/Ort, Unterschriftszeile), "name" (Name unter einer Unterschrift), "stamp", "signature", "logo", "noise".
 - "align": "left", "center" oder "right" (wie die Zeile auf der Seite bzw. in ihrer Tabellenzelle steht).
 - "bold": true, wenn die Stelle deutlich fett gedruckt ist (im Vergleich zum übrigen Text der Seite), sonst false.
-Antworte nur mit JSON: {"items":[{"id":"…","text":"…","role":"…","align":"…","bold":false}]}`;
+Zusätzlich "serif": true, wenn der Fließtext der Seite in einer Serifenschrift (wie Times) gedruckt ist, sonst false.
+Antworte nur mit JSON: {"serif":true,"items":[{"id":"…","text":"…","role":"…","align":"…","bold":false}]}`;
 
 async function reviewScanPages(jobDir, blocksFile) {
   const spFile = path.join(jobDir, "scanpages.json");
@@ -110,6 +111,7 @@ async function reviewScanPages(jobDir, blocksFile) {
     );
     const parsed = JSON.parse(out);
     for (const it of parsed.items || []) if (it && typeof it.id === "string") review[it.id] = it;
+    if (typeof parsed.serif === "boolean") review[`p${pno}`] = { serif: parsed.serif };
   });
   // höchstens 3 Seiten gleichzeitig
   for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map((j) => j()));
