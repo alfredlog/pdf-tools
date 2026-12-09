@@ -1263,6 +1263,25 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         page_mid = pix.width / 2
         outdir = os.path.dirname(os.path.abspath(out_path))
         erased = img.copy()  # Seitenbild, in dem nur die erkannten Schriftpixel mit Papierfarbe übermalt sind
+        # Pixel der erkannten Tabellenlinien: beim Radieren der Schrift tabu – sonst entstehen Lücken in den
+        # Linien überall dort, wo Unterlängen (g, p) oder der Zeilenanfang die Linie berührten
+        rule_mask = np.zeros(gray.shape, dtype=bool)
+        for ln in hlines:
+            xa, xb = int(min(ln[0], ln[2])), int(max(ln[0], ln[2]))
+            hw = int(ln[4] / 2 + 1)
+            for xs0 in range(xa, xb + 1, 40):
+                xs1 = min(xb + 1, xs0 + 40)
+                t_ = (xs0 + xs1) / 2 - ln[0]
+                yc = int(round(ln[1] + (ln[3] - ln[1]) * (t_ / max(1, ln[2] - ln[0]))))
+                rule_mask[max(0, yc - hw):yc + hw + 1, max(0, xs0):xs1] = True
+        for ln in vlines:
+            ya, yb = int(min(ln[1], ln[3])), int(max(ln[1], ln[3]))
+            hw = int(ln[4] / 2 + 1)
+            for ys0 in range(ya, yb + 1, 40):
+                ys1 = min(yb + 1, ys0 + 40)
+                t_ = (ys0 + ys1) / 2 - ln[1]
+                xc = int(round(ln[0] + (ln[2] - ln[0]) * (t_ / max(1, ln[3] - ln[1]))))
+                rule_mask[max(0, ys0):ys1, max(0, xc - hw):xc + hw + 1] = True
         erase_name = f"scanerase_{pno}.jpg"
         hruns, vruns = [], []  # für die Erkennung „mit/ohne Serifen“
         for ui, m in enumerate(merged):
@@ -1304,8 +1323,11 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             pad = 3
             px0, py0, px1, py1 = max(0, x0 - pad), max(0, y0 - pad), min(pix.width, x1 + pad), min(pix.height, y1 + pad)
             # Patch etwas höher als die Zeile: Ober-/Unterlängen ragen über die Median-Box hinaus
+            # oben mehr Luft: Akzente auf Großbuchstaben (É, Ê) sind nicht mit dem Buchstaben verbunden und lägen
+            # sonst knapp außerhalb – als „Akzentreste“ über der Übersetzung sichtbar
             ext = int((y1 - y0) * 0.22)
-            py0, py1 = max(0, y0 - ext), min(pix.height, y1 + ext)
+            ext_top = int((y1 - y0) * 0.38)
+            py0, py1 = max(0, y0 - ext_top), min(pix.height, y1 + ext)
             paper_l = float(np.mean(paper)) * 255
             # OCR-Kästen sind oft etwas zu niedrig: Buchstaben, die aus dem Kasten ragen, über die Tinte verfolgen
             grow = int((y1 - y0) * 0.6)
@@ -1422,6 +1444,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                         r0, r1 = (oy0, min(oy1, mid)) if oc < mc else (max(oy0, mid), oy1)
                         if r1 > r0:
                             dil[max(0, r0):max(0, r1), max(0, ox0):max(0, ox1)] = False
+            dil &= ~rule_mask[py0:py1, px0:px1]  # Tabellenlinien unter/neben der Schrift stehen lassen
             erased[py0:py1, px0:px1][dil] = (np.array(paper) * 255).astype(np.uint8)
             # Strichformen sammeln: waagerechte Läufe = Breite senkrechter Striche, senkrechte = Dicke waagerechter.
             # Serifenschriften (Times) haben deutlich dünnere waagerechte als senkrechte Striche.
@@ -2538,6 +2561,50 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
             pass
 
 
+def _blend_into_scan(page, before_pix, fz):
+    """Fassung „wie das Original“ für Scans/Fotos: Die neu gesetzte Übersetzung wird ins Seitenbild eingerechnet,
+    damit sie aussieht wie gedruckt und mitgescannt – weiche Kanten wie die Scan-Schrift, leichtes Korn in der Tinte,
+    keine gestochen scharfe Vektorschrift auf einem unscharfen Foto. Die Textebene bleibt UNTER dem Bild erhalten:
+    Suchen, Markieren und Kopieren funktionieren weiter."""
+    import io
+    import numpy as np
+    from PIL import Image, ImageFilter
+    after = page.get_pixmap(matrix=pymupdf.Matrix(fz, fz), alpha=False)
+    if (after.width, after.height) != (before_pix.width, before_pix.height):
+        return
+    b0 = np.frombuffer(before_pix.samples, np.uint8).reshape(before_pix.height, before_pix.width, before_pix.n)[:, :, :3].astype(np.int16)
+    a1 = np.frombuffer(after.samples, np.uint8).reshape(after.height, after.width, after.n)[:, :, :3].astype(np.int16)
+    diff = np.abs(a1 - b0).max(axis=2)
+    if not (diff > 10).any():
+        return
+    # Bereich der neuen Schrift (etwas erweitert, damit die weichen Kanten mitkommen)
+    m = diff > 10
+    for _ in range(2):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    # Weichzeichnen im Maß der Scan-Schärfe: Vektorschrift → Kanten wie ein gescannter Druck
+    soft = np.asarray(Image.fromarray(a1.astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=0.45 * fz)), dtype=np.int16)
+    # Korn: Tinte ist im Scan nie ganz gleichmäßig – je dunkler das Pixel, desto mehr leichte Schwankung
+    rng = np.random.default_rng(7)
+    dark = (255 - soft.mean(axis=2, keepdims=True)) / 255.0
+    noise = rng.normal(0, 7, size=soft.shape[:2] + (1,)) * dark
+    soft = np.clip(soft + noise, 0, 255)
+    out = b0.copy()
+    out[m] = soft[m]
+    img = Image.fromarray(out.astype(np.uint8))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=88)
+    # über alles legen: sichtbar ist nur noch das Bild, die (deckungsgleiche) Textebene darunter bleibt durchsuchbar
+    old = [im[0] for im in page.get_images(full=True)]
+    page.insert_image(page.rect, stream=buf.getvalue(), overlay=True)
+    # die alten Seitenbilder (Scan, Radier-Flicken) sind jetzt vollständig verdeckt: durch ein leeres Bild ersetzen,
+    # sonst wäre die Datei doppelt so groß
+    for xref in old:
+        try:
+            page.delete_image(xref)
+        except Exception:
+            pass
+
+
 def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
     doc = open_pdf(in_path)
     with open(blocks_path, encoding="utf-8") as fh:
@@ -2599,6 +2666,22 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
             rects = b["_split"][0] if b["_split"] else [pymupdf.Rect(b.get("ebox") or b["bbox"]) | pymupdf.Rect(b["bbox"])]
             if b.get("scanned") and b.get("erase"):
                 vp = b.get("vpad", 0)
+                if b["_split"]:
+                    # Im radierten Bild ist NUR Schrift entfernt (Linien, Stempel bleiben) – daher die ganze Zeile
+                    # überdecken, ausgenommen die stehen bleibenden Namen. Die Wortkästen der Erkennung sind oft
+                    # schmaler als die Tinte (Akzente, Doppelpunkte zwischen den Wörtern) und ließen Reste stehen.
+                    full = pymupdf.Rect(b.get("ebox") or b["bbox"]) | pymupdf.Rect(b["bbox"])
+                    hp_ = 2 / b["zoom"] * 3 + 0.5  # seitlicher Zuschlag beim Überdecken (siehe unten)
+                    kept = sorted((kr.x0 - hp_, kr.x1 + hp_) for kr in b["_split"][2]
+                                  if kr.y1 > full.y0 and kr.y0 < full.y1)
+                    xs_, cur = [], full.x0
+                    for k0, k1 in kept:
+                        if k0 > cur:
+                            xs_.append((cur, k0))
+                        cur = max(cur, k1)
+                    if cur < full.x1:
+                        xs_.append((cur, full.x1))
+                    rects = [pymupdf.Rect(x0_, full.y0, x1_, full.y1) for x0_, x1_ in xs_ if x1_ - x0_ > 1]
                 others = [pymupdf.Rect(o["bbox"]) for o in page_blocks]
                 # stehen bleibende Namen (<k>) aller Zeilen der Seite schützen
                 others += [kr for o in items if o.get("_split") for kr in o["_split"][2] if o is not b]
@@ -2633,6 +2716,11 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
                 page.add_redact_annot(pymupdf.Rect(r) + (-0.5, -0.5, 0.5, 0.5), fill=False, cross_out=False)
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_NONE)
         # 4) Übersetzung einsetzen; zu lange Texte werden verkleinert
+        scan_info = allpages.get(str(pno)) if any(b.get("scanned") for b in items) else None
+        if scan_info:
+            # Seite ohne neue Schrift in Scan-Auflösung festhalten (für das Einbetten der Übersetzung ins Bild)
+            fz = max(1.5, min(3.0, float(scan_info.get("zoom", 2.5))))
+            before_pix = page.get_pixmap(matrix=pymupdf.Matrix(fz, fz), alpha=False)
         for b in items:
             family = fonts.family_for(b, chars.get((_family(b.get("font")), b.get("mono"), b.get("serif")), set()))
             deco = " ".join(x for x, on in (("underline", b.get("underline")), ("line-through", b.get("strike"))) if on) or "none"
@@ -2698,6 +2786,8 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
                         page.draw_rect(pymupdf.Rect(x0, y0, x1, y1), color=None, fill=col, width=0)
                     else:
                         page.draw_line((x0, y0), (x1, y1), color=col, width=w + 0.05)
+        if scan_info:
+            _blend_into_scan(page, before_pix, fz)
     # Eingebettete Schriften auf die verwendeten Zeichen verkleinern – sonst wird aus 30 KB schnell mehrere MB
     try:
         doc.subset_fonts()
