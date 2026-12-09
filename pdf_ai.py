@@ -1474,10 +1474,26 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         lefts = [b for b in page_units if b["single"] and b["align"] == "left"]
         for b in page_units:
             b["ebox"] = list(b["bbox"])  # Originalposition zum Radieren (bbox kann gleich verschoben werden)
+        # Gruppen = untereinander stehende Zeilen (kleiner Abstand), deren Anfänge nah beieinander liegen – auch
+        # über eine Kette (Schräglage des Fotos verschiebt jede Zeile ein Stück); alle auf denselben linken Rand
+        lefts.sort(key=lambda o: o["bbox"][1])
+        groups_l = []
         for b in lefts:
-            col = [o["bbox"][0] for o in lefts if abs(o["bbox"][0] - b["bbox"][0]) < b["size"] * 0.9]
-            if len(col) >= 3:
-                b["bbox"][0] = round(sorted(col)[len(col) // 2], 2)
+            for g_ in groups_l:
+                prev = g_[-1]
+                if (0 <= b["bbox"][1] - prev["bbox"][3] < max(b["size"], prev["size"]) * 1.6
+                        and abs(b["bbox"][0] - prev["bbox"][0]) < max(b["size"], prev["size"]) * 1.6):
+                    g_.append(b)
+                    break
+            else:
+                groups_l.append([b])
+        for g_ in groups_l:
+            if len(g_) >= 2:
+                xs_l = sorted(o["bbox"][0] for o in g_)
+                if xs_l[-1] - xs_l[0] < g_[0]["size"] * 2.2:
+                    x_ = round(xs_l[len(xs_l) // 2], 2)
+                    for o in g_:
+                        o["bbox"][0] = x_
         # Platz links/rechts bis zum nächsten Tabellenstrich, Nachbartext oder Seitenrand (für längere Übersetzungen)
         others_px = [[min(x[0] for x in m["lines"]), min(x[1] for x in m["lines"]), max(x[2] for x in m["lines"]), max(x[3] for x in m["lines"])] for m in merged] + [st["box"] for st in statics]
         for b in page_units:
@@ -2327,7 +2343,13 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
             has = [any(a_ < l[1] < c_ for l in tab_h) for a_, c_ in gaps_r]
             share = sum(has) / len(has)
             if 0.4 <= share < 1:
+                centers_all = [_cy(b) for b in band] + [(st_["bbox"][1] + st_["bbox"][3]) / 2 for st_ in info.get("statics", [])]
                 for (a_, c_), h_ in zip(gaps_r, has):
+                    y_new = (a_ + c_) / 2
+                    # Text, der genau auf der Höhe der neuen Linie steht, ist in einer zweizeiligen Zelle mittig
+                    # gesetzt (Kopfzeile „Points obtenus / (sur 20)“) → dort ist keine Zeilentrennung
+                    if any(abs(c__ - y_new) < max((c_ - a_) * 0.3, body_guess * 0.45) for c__ in centers_all):
+                        continue
                     if not h_ and c_ - a_ < body_guess * 3.5:
                         # nur wo die Zeilen eng beieinander liegen (keine Lücke für einen Absatz o. Ä.)
                         hl.append([tx0, (a_ + c_) / 2, tx1, (a_ + c_) / 2, 1.0])
