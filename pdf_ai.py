@@ -1531,6 +1531,9 @@ def cmd_scanrefine(blocks_path, review_path):
             rv = review.get(f"s{pno}_{j}")
             if rv is not None:
                 t = str(rv.get("text") or "").strip()
+                m_dup = re.fullmatch(r"(\S+)(?: \1)+", st["text"].strip())
+                if not t and m_dup and re.search(r"\d", m_dup.group(1)):
+                    t = m_dup.group(1)  # „3 3“ = doppelt gelesene 3
                 if not t or rv.get("role") in _NOT_TEXT:
                     restore(info, st["bbox"])
                     continue
@@ -1608,14 +1611,44 @@ def cmd_scanrefine(blocks_path, review_path):
             a["ebox"] = eb
             a["bbox"] = [min(g_["bbox"][0] for g_ in group), eb[1], max(g_["bbox"][2] for g_ in group), eb[3]]
             a["words"] = [w for g_ in group for w in (g_.get("words") or [])]
+            a["size"] = max(g_["size"] for g_ in group)  # Bruchstücke („–“) haben oft eine zu kleine gemessene Größe
             if any(g_.get("align") == "center" for g_ in group):
                 a["align"] = "center"
         merged_out.append(a)
     out = merged_out
 
+    for pno, info in scanpages.items():
+        name = info["gfx"]
+        a = arr(name)
+        gm = a.mean(axis=2)
+        # helle Krümel/Halos ohne dunklen Kern in der Nähe (Reste radierter Buchstaben) → weiß
+        dark = gm < 150
+        near = dark.copy()
+        for _ in range(4):
+            t_ = near.copy()
+            t_[1:] |= near[:-1]; t_[:-1] |= near[1:]; t_[:, 1:] |= near[:, :-1]; t_[:, :-1] |= near[:, 1:]
+            near = t_
+        prot = np.zeros_like(near)
+        z = info["zoom"]
+        big = info["ai"].get("body", 10) * z * 3
+        for g_ in info.get("graphics", []):
+            x0, y0, x1, y1 = [int(v * z) for v in g_]
+            if x1 - x0 > big and y1 - y0 > big:
+                prot[max(0, y0):y1, max(0, x0):x1] = True  # Logo/Stempel/Unterschrift: helle Teile gehören dazu
+        a[(gm < 250) & ~near & ~prot] = 255
+        a[a.mean(axis=2) > 232] = 255  # Papier überall reinweiß (keine helleren/dunkleren Rechtecke)
+        # Grafikzonen, die nach dem Radieren leer sind (waren nur Textreste), nicht mehr als Hindernis zählen
+        z = info["zoom"]
+        keep_g = []
+        for g_ in info.get("graphics", []):
+            x0, y0, x1, y1 = [int(v * z) for v in g_]
+            sub = a[max(0, y0):y1, max(0, x0):x1]
+            if sub.size and (sub.mean(axis=2) < 150).mean() > 0.01:
+                keep_g.append(g_)
+        info["graphics"] = keep_g
     for name, a in imgs.items():
         if name.startswith("scangfx_"):
-            a[a.mean(axis=2) > 232] = 255  # Papier überall reinweiß (keine helleren/dunkleren Rechtecke)
+            a[a.mean(axis=2) > 232] = 255
         Image.fromarray(a).save(os.path.join(base_dir, name), quality=88)
     data["blocks"] = out
     with open(blocks_path, "w", encoding="utf-8") as fh:
@@ -1921,7 +1954,7 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
             top = min(tab, key=lambda l: l[1])
             top[0], top[2] = min(top[0], tx0), max(top[2], tx1)
             for v in vl:
-                if tx0 + 4 < v[0] < tx1 - 4:
+                if True:
                     above = [l[1] for l in tab if l[1] < v[1] - 4]
                     nxt = max(above) if above else None
                     if nxt is not None and nxt == top[1] and v[1] - nxt < body_guess * 4:
@@ -2030,9 +2063,21 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
             x0 = max(x0, L)  # nie in Logo/Stempel hinein
             rect = pymupdf.Rect(x0, y0, max(x0 + size, Rr), y1)
         put(rect, markup, size, b.get("bold"), align)
+    seen_cells = set()
     for st in info.get("statics", []):
         r = pymupdf.Rect(st["bbox"])
         cx = (r.x0 + r.x1) / 2
+        cy_ = (r.y0 + r.y1) / 2
+        # in einer Tabellenzelle: genau zwischen die beiden senkrechten Linien setzen; pro Zelle nur einmal
+        lv = [l[0] for l in vl if l[1] - 4 < cy_ < l[3] + 4 and l[0] <= cx]
+        rv_ = [l[0] for l in vl if l[1] - 4 < cy_ < l[3] + 4 and l[0] > cx]
+        if lv and rv_:
+            cx = (max(lv) + min(rv_)) / 2
+            ya = [l[1] for l in hl if l[0] - 4 <= cx <= l[2] + 4 and l[1] <= cy_]
+            key = (round(cx), round(max(ya)) if ya else round(cy_), st["text"].strip())
+            if key in seen_cells:
+                continue
+            seen_cells.add(key)
         size = body if body * 0.45 <= st["size"] <= body * 1.45 else st["size"]
         y0 = _scan_line_y0({"bbox": st["bbox"], "words": [[st["text"]] + list(st["bbox"])]}, size, hl)
         # Zellbreite (zwischen senkrechten Linien) als Platz, Text in der Mitte
