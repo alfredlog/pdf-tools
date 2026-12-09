@@ -1268,6 +1268,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         full[:my] = False; full[-my:] = False; full[:, :mx] = False; full[:, -mx:] = False
         gfx[~full & (g2 < 250)] = 255
         gfx_name = f"scangfx_{pno}.jpg"
+        gfx[gfx.mean(axis=2) > 232] = 255  # Papier überall reinweiß
         Image.fromarray(gfx).save(os.path.join(outdir, gfx_name), quality=85)
         # Grafikzonen (Logo, Stempel, Unterschriften): zusammenhängende Gruppen dichter Kacheln
         gk = (nb >= 40) & (cnt > 0)
@@ -1366,6 +1367,43 @@ def cmd_scanrefine(blocks_path, review_path):
             sub = a[y0:y1, x0:x1]
             sub[sub.mean(axis=2) < 235] = 255  # auch hellgraue Kantenpixel, sonst bleibt ein Schatten
 
+    # alle korrigierten Texte je Seite – um verworfene Stücke zu erkennen, deren Inhalt die KI einer
+    # Nachbar-ID zugeschlagen hat (dann sind sie Duplikate und müssen weg, nicht zurück ins Bild)
+    page_texts = {}
+    for key, rv in review.items():
+        t = str((rv or {}).get("text") or "")
+        m = re.match(r"[bsx](\d+)", key)
+        if key.startswith("b"):
+            bi = int(key[1:]) if key[1:].isdigit() else -1
+            pg = data["blocks"][bi].get("page") if 0 <= bi < len(data["blocks"]) else None
+        else:
+            pg = int(m.group(1)) if m else None
+        page_texts.setdefault(str(pg), []).append(_norm_tok(t))
+
+    def drop(info, pno, ocr_text, bb, role):
+        n = _norm_tok(ocr_text)
+        dup = len(n) >= 4 and any(n in t for t in page_texts.get(str(pno), []) if t)
+        in_gfx = any(g[0] < bb[2] and g[2] > bb[0] and g[1] < bb[3] and g[3] > bb[1] for g in info.get("graphics", []))
+        if role in _NOT_TEXT and in_gfx and not dup:
+            restore(info, bb)  # Teil von Logo/Stempel: Bild wieder vollständig machen
+        else:
+            wipe(info, bb)  # Duplikat oder Schmutz: weg
+
+    def dark_wipe(info, bb):
+        """Nur die dunkle Druckschrift entfernen – ein darunterliegender (hellerer) Stempel bleibt stehen."""
+        x0, y0, x1, y1 = region(info, bb, 4)
+        for name in (info["gfx"], info["ai"]["erase"]):
+            a = arr(name)
+            sub = a[y0:y1, x0:x1]
+            m_ = sub.mean(axis=2) < 125
+            # leicht verbreitern (Kantenpixel der Buchstaben)
+            m2 = m_.copy()
+            for _ in range(3):
+                t_ = m2.copy()
+                t_[1:] |= m2[:-1]; t_[:-1] |= m2[1:]; t_[:, 1:] |= m2[:, :-1]; t_[:, :-1] |= m2[:, 1:]
+                m2 = t_
+            sub[m2 & (sub.mean(axis=2) < 235)] = 255
+
     out = []
     for i, b in enumerate(data["blocks"]):
         rv = review.get(f"b{i}")
@@ -1376,7 +1414,7 @@ def cmd_scanrefine(blocks_path, review_path):
         t = str(rv.get("text") or "").strip()
         role = str(rv.get("role") or "text")
         if not t or role in _NOT_TEXT:
-            restore(info, b.get("ebox") or b["bbox"])
+            drop(info, b["page"], b["text"], b.get("ebox") or b["bbox"], role)
             continue
         if b.get("single", True) and b.get("words"):
             toks = [_norm_tok(x) for x in t.split()]
@@ -1387,21 +1425,47 @@ def cmd_scanrefine(blocks_path, review_path):
                 return bool(n) and any(n == x or (len(n) >= 3 and SequenceMatcher(None, n, x).ratio() >= 0.6) for x in toks)
 
             ws = b["words"]
+            ocr_n = [_norm_tok(w[0]) for w in ws]
+            # hat die KI Wörter eingesetzt, die die Erkennung nicht (richtig) gelesen hatte?
+            b["_gained"] = any(x and not any(x == o_ or SequenceMatcher(None, x, o_).ratio() >= 0.6 for o_ in ocr_n) for x in toks)
             lo, hi = 0, len(ws)
             while lo < hi and not hit(ws[lo]):
                 lo += 1
             while hi > lo and not hit(ws[hi - 1]):
                 hi -= 1
             if lo < hi and (lo > 0 or hi < len(ws)):
-                for w in ws[:lo] + ws[hi:]:
-                    restore(info, w[1:5])  # z. B. „EN“ aus dem Logo: Logo wieder herstellen
                 kept = ws[lo:hi]
                 eb = b.get("ebox") or b["bbox"]
                 nb = [min(w[1] for w in kept), eb[1], max(w[3] for w in kept), eb[3]]
+                # Abgeschnittene Wörter: Hat die KI dafür ein eigenes Wort eingesetzt (z. B. „CDE“ → „Le“), war es
+                # nur falsch gelesen → mit radieren. Sonst war es Logo/Stempel (z. B. „EN“) → Bild wiederherstellen.
+                kept_n = [_norm_tok(w[0]) for w in kept]
+                misread = any(x and not any(x == k_ or SequenceMatcher(None, x, k_).ratio() >= 0.6 for k_ in kept_n) for x in toks)
+                fix = wipe if misread else restore
+                vp = b.get("vpad", 0)
+                if nb[0] > eb[0] + 1:
+                    fix(info, [eb[0] - 3, eb[1] - vp, nb[0] - 2, eb[3] + vp])
+                if nb[2] < eb[2] - 1:
+                    fix(info, [nb[2] + 2, eb[1] - vp, eb[2] + 3, eb[3] + vp])
+                if misread:
+                    nb = [min(nb[0], eb[0]), nb[1], max(nb[2], eb[2]), nb[3]]  # Platz für das ergänzte Wort
                 b["ebox"] = nb
                 b["bbox"] = [max(nb[0], b["bbox"][0]) if b["bbox"][0] > eb[0] + 0.5 else nb[0], nb[1], nb[2], nb[3]]
                 b["words"] = kept
-        if b.get("single", True) and len(_norm_tok(t)) >= len(_norm_tok(b["text"])) + 3:
+        gained_left = gained_right = 0
+        if b.get("single", True) and b.get("words") and b.get("_gained"):
+            ocr_n2 = [_norm_tok(w[0]) for w in b["words"]]
+            tt = [x for x in t.split() if _norm_tok(x)]
+            ok = [any(_norm_tok(x) == o_ or SequenceMatcher(None, _norm_tok(x), o_).ratio() >= 0.6 for o_ in ocr_n2) for x in tt]
+            i_ = 0
+            while i_ < len(tt) and not ok[i_]:
+                gained_left += len(tt[i_]) + 1
+                i_ += 1
+            j_ = len(tt) - 1
+            while j_ >= i_ and not ok[j_]:
+                gained_right += len(tt[j_]) + 1
+                j_ -= 1
+        if b.get("single", True) and (gained_left or gained_right or len(_norm_tok(t)) >= len(_norm_tok(b["text"])) + 3):
             # die KI hat Wörter ergänzt, die die Erkennung nicht hatte: die Tinte dieser Zeile links/rechts
             # verfolgen, damit sie mit radiert und nicht doppelt sichtbar wird
             eb = list(b.get("ebox") or b["bbox"])
@@ -1411,23 +1475,45 @@ def cmd_scanrefine(blocks_path, review_path):
             hpx = max(4, y1p - y0p)
             band = (g[max(0, y0p):y1p] < 160).any(axis=0)
             x0p, x1p = int(eb[0] * z), int(eb[2] * z)
+            stop = np.zeros(len(band), dtype=bool)
+            cyp = (eb[1] + eb[3]) / 2
+            for l in info.get("vlines", []):
+                if min(l[1], l[3]) < cyp < max(l[1], l[3]):
+                    stop[max(0, int((l[0] + l[2]) / 2 * z) - 3):int((l[0] + l[2]) / 2 * z) + 4] = True
+            for o in data["blocks"]:
+                if o is b or o.get("page") != b.get("page"):
+                    continue
+                ob = o.get("ebox") or o["bbox"]
+                if ob[1] < eb[3] and ob[3] > eb[1]:
+                    stop[max(0, int(ob[0] * z)):int(ob[2] * z) + 1] = True
+            band &= ~stop
+            band[stop] = False
+            # höchstens so weit, wie die ergänzten Zeichen Platz brauchen (nicht in Stempel/Nachbarn hinein)
+            per = b["size"] * z * 0.7
+            max_r = x1p + (gained_right * per + b["size"] * z if gained_right else (len(band) if not gained_left else 0))
+            max_l = x0p - (gained_left * per + b["size"] * z if gained_left else (len(band) if not gained_right else 0))
             gap = 0
-            while x1p < len(band) - 1 and gap < hpx * 1.2:
+            while x1p < min(len(band) - 1, max_r) and gap < hpx * 1.2 and not stop[x1p + 1]:
                 x1p += 1
                 gap = 0 if band[x1p] else gap + 1
             x1p -= gap
             gap = 0
-            while x0p > 0 and gap < hpx * 1.2:
+            while x0p > max(0, max_l) and gap < hpx * 1.2 and not stop[x0p - 1]:
                 x0p -= 1
                 gap = 0 if band[x0p] else gap + 1
             x0p += gap
             ne = [round(x0p / z, 2), eb[1], round(x1p / z, 2), eb[3]]
             if ne[0] < eb[0] - 1 or ne[2] > eb[2] + 1:
                 # nicht in fremde Zeilen/Grafik laufen lassen
-                if not any(g_[0] < ne[2] and g_[2] > ne[0] and g_[1] < ne[3] and g_[3] > ne[1] and not (g_[2] < eb[0] or g_[0] > eb[2]) and (g_[2] - g_[0]) > (ne[2] - ne[0]) * 2 for g_ in info.get("graphics", [])):
-                    wipe(info, ne)
+                if True:  # Weite ist durch die ergänzten Zeichen begrenzt
+                    dark_wipe(info, ne)
                     b["ebox"] = ne
                     b["bbox"] = [min(b["bbox"][0], ne[0]), b["bbox"][1], max(b["bbox"][2], ne[2]), b["bbox"][3]]
+        if b.get("graphic") and role != "name":
+            # Text an einer Grafik (z. B. Amtsbezeichnung über dem Stempel): Schrift aus dem Bild nehmen und
+            # neu tippen – der Stempel darunter bleibt, statt von einem weißen Kasten zerschnitten zu werden
+            dark_wipe(info, b.get("ebox") or b["bbox"])
+            b["graphic"] = False
         b["text"] = t
         b["markup"] = html.escape(t, quote=False)
         b["role"] = role
@@ -1449,6 +1535,7 @@ def cmd_scanrefine(blocks_path, review_path):
                     restore(info, st["bbox"])
                     continue
                 st["text"] = t
+                st["reviewed"] = True
                 if isinstance(rv.get("bold"), bool):
                     st["bold"] = rv["bold"]
             stat.append(st)
@@ -1459,6 +1546,11 @@ def cmd_scanrefine(blocks_path, review_path):
             t = str(rv.get("text") or "").strip()
             role = str(rv.get("role") or "text")
             if not t or role in _NOT_TEXT:
+                n = _norm_tok(ex["text"])
+                eb_ = ex["bbox"]
+                # direkt neben einer Zeile, in die die KI ein fehlendes Wort eingesetzt hat (z. B. „Le“)?
+                if (len(n) >= 4 and any(n in tt for tt in page_texts.get(pno, []) if tt)):
+                    wipe(info, eb_)  # steckt schon in einer anderen Zeile → Duplikat weg
                 continue
             wipe(info, ex["bbox"])
             if len(re.findall(r"[^\W\d_]", t)) >= 2 and tmpl is not None:
@@ -1477,7 +1569,53 @@ def cmd_scanrefine(blocks_path, review_path):
         info["statics"] = stat
         info["reviewed"] = True
 
+    # Stücke derselben gedruckten Zeile (z. B. „B.P. 8251“ + „KINSHASA 1 – R.D.C.“) zu einer Zeile verbinden,
+    # sonst würden beide auf dieselbe Mittelachse gesetzt und sich überdecken
+    def same_row(a, c):
+        ea, ec = a.get("ebox") or a["bbox"], c.get("ebox") or c["bbox"]
+        ov = min(ea[3], ec[3]) - max(ea[1], ec[1])
+        return ov > min(ea[3] - ea[1], ec[3] - ec[1]) * 0.5
+
+    merged_out, used = [], set()
+    for i, a in enumerate(out):
+        if i in used:
+            continue
+        if not (a.get("scanned") and a.get("reviewed") and a.get("single", True) and a.get("role") in ("header", "title", "field", "text")):
+            merged_out.append(a)
+            continue
+        info = scanpages.get(str(a.get("page")))
+        group = [a]
+        for j in range(i + 1, len(out)):
+            c = out[j]
+            if j in used or c.get("page") != a.get("page") or not (c.get("scanned") and c.get("reviewed") and c.get("single", True)):
+                continue
+            if c.get("role") != a.get("role") or not same_row(a, c):
+                continue
+            ea, ec = a.get("ebox") or a["bbox"], c.get("ebox") or c["bbox"]
+            gap = max(ec[0] - ea[2], ea[0] - ec[2])
+            if gap < a["size"] * 3 and not any(min(l[1], l[3]) < (ea[1] + ea[3]) / 2 < max(l[1], l[3]) and min(ea[2], ec[2]) - 2 < (l[0] + l[2]) / 2 < max(ea[0], ec[0]) + 2 for l in (info or {}).get("vlines", [])):
+                group.append(c)
+                used.add(j)
+        if len(group) > 1:
+            group.sort(key=lambda g_: (g_.get("ebox") or g_["bbox"])[0])
+            eb = [min((g_.get("ebox") or g_["bbox"])[0] for g_ in group), min((g_.get("ebox") or g_["bbox"])[1] for g_ in group),
+                  max((g_.get("ebox") or g_["bbox"])[2] for g_ in group), max((g_.get("ebox") or g_["bbox"])[3] for g_ in group)]
+            if info:
+                wipe(info, eb)  # auch Striche/Reste zwischen den Stücken
+            a = dict(group[0])
+            a["text"] = " ".join(g_["text"] for g_ in group)
+            a["markup"] = html.escape(a["text"], quote=False)
+            a["ebox"] = eb
+            a["bbox"] = [min(g_["bbox"][0] for g_ in group), eb[1], max(g_["bbox"][2] for g_ in group), eb[3]]
+            a["words"] = [w for g_ in group for w in (g_.get("words") or [])]
+            if any(g_.get("align") == "center" for g_ in group):
+                a["align"] = "center"
+        merged_out.append(a)
+    out = merged_out
+
     for name, a in imgs.items():
+        if name.startswith("scangfx_"):
+            a[a.mean(axis=2) > 232] = 255  # Papier überall reinweiß (keine helleren/dunkleren Rechtecke)
         Image.fromarray(a).save(os.path.join(base_dir, name), quality=88)
     data["blocks"] = out
     with open(blocks_path, "w", encoding="utf-8") as fh:
@@ -1736,6 +1874,8 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
     reviewed = info.get("reviewed")
     hl, vl = _straight_lines(info)
     graphics = [pymupdf.Rect(g) for g in info.get("graphics", [])]
+    _sz = sorted(b["size"] for b in pblocks if b.get("single", True)) or [10]
+    body_guess = _sz[len(_sz) // 2]
 
     def through_text(y, x0, x1):
         # eine „Linie“ quer durch die Mitte einer Textzeile ist ein Erkennungsfehler (Unterstreichung, Rest)
@@ -1775,6 +1915,29 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
                 hl[-1] = [min(hl[-1][0], l[0]), hl[-1][1], max(hl[-1][2], l[2]), hl[-1][1], hl[-1][4]]
             else:
                 hl.append(l)
+        # oberste Tabellenlinie und Spaltenlinien: über die ganze Tabellenbreite bzw. bis zum oberen Rand
+        tab = [l for l in hl if ty0 - 8 <= l[1] <= ty1 + 8]
+        if tab:
+            top = min(tab, key=lambda l: l[1])
+            top[0], top[2] = min(top[0], tx0), max(top[2], tx1)
+            for v in vl:
+                if tx0 + 4 < v[0] < tx1 - 4:
+                    above = [l[1] for l in tab if l[1] < v[1] - 4]
+                    nxt = max(above) if above else None
+                    if nxt is not None and nxt == top[1] and v[1] - nxt < body_guess * 4:
+                        v[1] = nxt
+
+        # Zellen mit neu getipptem Inhalt ganz weiß machen (Reste wie „%“, „:“ oder halbe Ziffern aus dem Scan weg);
+        # Zellen ohne erkannten Inhalt behalten das Originalbild
+        ys = sorted(set(round(l[1], 1) for l in hl if ty0 - 8 <= l[1] <= ty1 + 8))
+        xs = sorted(set(round(v[0], 1) for v in vl))
+        typed = [((b.get("ebox") or b["bbox"])[0] + (b.get("ebox") or b["bbox"])[2]) / 2 for b in pblocks]
+        centers = [(((b.get("ebox") or b["bbox"])[0] + (b.get("ebox") or b["bbox"])[2]) / 2, ((b.get("ebox") or b["bbox"])[1] + (b.get("ebox") or b["bbox"])[3]) / 2)
+                   for b in pblocks if b.get("role") != "name"] + [((st["bbox"][0] + st["bbox"][2]) / 2, (st["bbox"][1] + st["bbox"][3]) / 2) for st in info.get("statics", [])]
+        for ya, yb in zip(ys, ys[1:]):
+            for xa, xb in zip(xs, xs[1:]):
+                if any(xa < cx_ < xb and ya < cy_ < yb for cx_, cy_ in centers):
+                    page.draw_rect(pymupdf.Rect(xa + 1.5, ya + 1.5, xb - 1.5, yb - 1.5), color=None, fill=(1, 1, 1), width=0)
     for x0, y0, x1, y1, th in hl + vl:
         page.draw_line((x0, y0), (x1, y1), color=ink, width=min(1.6, max(0.6, th)))
     serif = info.get("serif")
@@ -1837,7 +2000,7 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
         tr = b.get("translation") or ""
         if (not tr and (b.get("graphic") or not reviewed)) or b.get("role") == "name":
             # Text an/in Grafik (Namen unter dem Stempel) oder ohne Durchsicht: Originalpixel – keine Lesefehler
-            if b.get("base") and not b.get("graphic"):
+            if b.get("base") and (not b.get("graphic") or b.get("role") == "name"):
                 vp = min(b.get("vpad", 0), b["size"] * 0.15)
                 _Eraser(base_dir).put(page, dict(b, erase=b["base"]), pymupdf.Rect(b.get("ebox") or b["bbox"]) + (-2, -vp, 2, vp))
             continue
