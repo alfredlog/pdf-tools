@@ -44,7 +44,7 @@ const tools = [
     cat: "organize",
     badge: "PDF",
     glyph: "merge",
-    title: "PDF zusammenfügen – kostenlos & online | PDF Libre",
+    title: "PDF zusammenfügen – kostenlos online, 2 PDF in 1 Datei | PDF Libre",
     description:
       "PDFs online zusammenfügen: mehrere PDF-Dateien per Drag & Drop sortieren und zu einer PDF kombinieren. Kostenlos, ohne Anmeldung, sofort gelöscht. Dateien bis 500 MB.",
     h1: "PDF zusammenfügen",
@@ -630,7 +630,7 @@ const tools = [
     cat: "to-pdf",
     badge: "JPG",
     glyph: "image",
-    title: "JPG in PDF umwandeln – Bilder zu PDF, kostenlos | PDF Libre",
+    title: "JPG in PDF umwandeln – Bild als PDF speichern, kostenlos | PDF Libre",
     description:
       "JPG und PNG in PDF umwandeln: mehrere Bilder sortieren und zu einer PDF zusammenfassen. Direkt im Browser – deine Fotos werden nicht hochgeladen.",
     h1: "Bilder in PDF umwandeln",

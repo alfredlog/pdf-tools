@@ -1192,7 +1192,7 @@ function zeugnisWorkspace(t) {
 function letterWorkspace(t) {
   const c = catById[t.cat].color;
   const g = (k, label, o = {}) => `<label class="iv-f${o.wide ? " iv-f--wide" : ""}"><span>${T(label)}</span><input data-g="${k}" type="${o.type || "text"}"${o.ph ? ` placeholder="${esc(T(o.ph))}"` : ""}${o.ac ? ` autocomplete="${o.ac}"` : ""}${o.val ? ` value="${esc(o.val)}"` : ""}></label>`;
-  return `<section class="tool tool--${c}" data-letter data-default="${esc((t.defaults && t.defaults.type) || "")}" aria-label="${esc(t.name)}">
+  return `<section class="tool tool--${c}" data-letter data-default="${esc((t.defaults && t.defaults.type) || "")}" data-prefill="${esc(JSON.stringify((t.defaults && t.defaults.prefill) || {}))}" aria-label="${esc(t.name)}">
     <div class="lt">
       <div class="lt-form iv">
         <fieldset class="iv-box">
@@ -1596,7 +1596,7 @@ ${t.promo ? promoBox(t.promo) : ""}
 </section>
 
 <section class="wrap article"${t.article.length ? "" : " hidden"}>
-  ${t.article.map((a) => `<h2>${esc(a.h)}</h2>\n  ${a.table ? articleTable(a.table) : ""}${a.p.map((p) => `<p>${esc(p)}</p>`).join("\n  ")}`).join("\n  ")}
+  ${t.article.map((a) => `<h2>${esc(a.h)}</h2>\n  ${a.table ? articleTable(a.table) : ""}${a.p.map((p) => `<p>${esc(p)}</p>`).join("\n  ")}${a.sample ? `<blockquote class="muster">${a.sample.split("\n\n").map((x) => `<p>${esc(x).replace(/\n/g, "<br>")}</p>`).join("")}</blockquote>` : ""}${a.links ? `<p class="dl-links">${a.links.map((l) => `<a class="btn btn--ghost" href="${esc(l.href)}"${l.download ? " download" : ""}>${esc(l.label)}</a>`).join(" ")}</p>` : ""}`).join("\n  ")}
 </section>
 
 <section class="wrap faq" aria-labelledby="faq-title">

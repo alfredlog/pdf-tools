@@ -1233,3 +1233,8 @@ html[data-theme="dark"] .zg-chip { color: var(--ink); }
 
 .tool [data-stage="edit"] { text-align: center; }
 .tool [data-stage="edit"] .sc-btns { justify-content: center; }
+
+/* Muster-Texte und Download-Knöpfe in Ratgebern */
+.muster { margin: 0.6em 0 1.2em; padding: 0.9em 1.1em; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: 8px; font-size: 0.95em; }
+.muster p { margin: 0 0 0.7em; } .muster p:last-child { margin-bottom: 0; }
+.dl-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }

@@ -199,6 +199,18 @@
       else { const s = document.createElement("span"); s.textContent = tr(label); wrap.append(s, el); }
       own.appendChild(wrap);
     }
+    // Vorbelegung durch die Seite (z. B. „Widerspruch Jobcenter“ → Bescheid schon eingetragen)
+    if (typeSel.value === root.dataset.default) {
+      try {
+        const pre = JSON.parse(root.dataset.prefill || "{}");
+        for (const [k, v] of Object.entries(pre)) {
+          const el = own.querySelector(`[data-f="${k}"]`);
+          if (el && !el.value) el.value = tr(v);
+        }
+      } catch {
+        /* egal */
+      }
+    }
     $("[data-hint]").textContent = tr(t.hint);
     edited = false;
     $("[data-restore]").hidden = true;

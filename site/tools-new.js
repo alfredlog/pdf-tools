@@ -536,7 +536,7 @@ module.exports = [
     isNew: true,
     badge: "OCR",
     glyph: "ocr",
-    title: "OCR online: PDF durchsuchbar machen – Texterkennung kostenlos | PDF Libre",
+    title: "Texterkennung online (OCR) – PDF durchsuchbar machen, kostenlos | PDF Libre",
     description:
       "Gescannte PDF durchsuchbar machen: Die OCR-Texterkennung erkennt den Text in Scans und Fotos – danach kannst du suchen, markieren und kopieren. Deutsch, Englisch, Französisch. Kostenlos, ohne Anmeldung. Dateien bis 500 MB.",
     h1: "PDF durchsuchbar machen – OCR-Texterkennung",
@@ -788,7 +788,7 @@ module.exports = [
     isNew: true,
     badge: "CV",
     glyph: "cv",
-    title: "Lebenslauf erstellen – kostenlos, ATS-freundlich, als PDF | PDF Libre",
+    title: "Lebenslauf kostenlos online erstellen & als PDF herunterladen – ATS-freundlich | PDF Libre",
     description:
       "Lebenslauf online erstellen: Formular ausfüllen, Vorlage wählen (Modern, Klassisch, LaTeX-Stil, Kompakt) und als ATS-freundliche PDF herunterladen. Mit Live-Vorschau und ATS-Check. Kostenlos, ohne Anmeldung.",
     h1: "Lebenslauf erstellen – ATS-freundlich und kostenlos",
@@ -937,7 +937,7 @@ module.exports = [
       ["Anschreiben anpassen", "Trage Empfänger, Betreff und Anrede ein und überarbeite den Text – die Vorschau zeigt sofort das Ergebnis."],
       ["Als PDF herunterladen", "Lade das Anschreiben als PDF herunter und füge es mit „Bewerbungsmappe erstellen“ zu Lebenslauf und Zeugnissen hinzu."],
     ],
-    title: "Anschreiben erstellen – kostenlos, im Design deines Lebenslaufs | PDF Libre",
+    title: "Anschreiben Generator – kostenlos erstellen, im Design deines Lebenslaufs | PDF Libre",
     description:
       "Bewerbungsanschreiben online erstellen: im gleichen Design wie dein Lebenslauf, mit Empfänger, Betreff und Grußformel – selbst schreiben oder Entwurf mit KI aus Lebenslauf und Stellenanzeige. Als PDF.",
     h1: "Anschreiben erstellen – passend zu deinem Lebenslauf",

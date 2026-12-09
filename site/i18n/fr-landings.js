@@ -691,4 +691,115 @@ module.exports = {
       ["C’est gratuit ?", "Oui, sans inscription."],
     ],
   },
+  "2-pdf-in-1": {
+  "guide": "Réunir 2 PDF en 1 seul fichier",
+  "name": "2 PDF en 1",
+  "title": "2 PDF en 1 – réunir deux fichiers PDF en un seul, gratuit | PDF Libre",
+  "description": "Réunissez 2 PDF en 1 fichier en ligne : fusionnez deux (ou plus) fichiers PDF en un seul, ordre par glisser-déposer, téléchargement immédiat. Gratuit, sans inscription, jusqu’à 500 Mo par fichier.",
+  "h1": "Réunir 2 PDF en 1 seul fichier",
+  "lead": "Deux PDF, un fichier : choisissez les deux fichiers, définissez l’ordre et téléchargez le résultat. Fonctionne aussi avec trois, dix ou vingt PDF.",
+  "steps": [
+    [
+      "Choisir les deux PDF",
+      "Déposez les deux fichiers d’un coup – ou ajoutez-les l’un après l’autre."
+    ],
+    [
+      "Vérifier l’ordre",
+      "Glissez ou utilisez les flèches pour choisir le PDF qui vient en premier."
+    ],
+    [
+      "Télécharger un seul PDF",
+      "Cliquez sur « Fusionner les PDF » – le fichier commun est prêt."
+    ]
+  ],
+  "article": [
+    [
+      "Quand faut-il 2 PDF dans un seul fichier ?",
+      "Cas typiques : lettre de motivation et CV pour une candidature, recto et verso d’une pièce d’identité, facture et bon de livraison, ou deux chapitres d’un mémoire. Beaucoup de portails et d’administrations n’acceptent qu’un seul fichier."
+    ],
+    [
+      "Seulement quelques pages d’un fichier ?",
+      "Retirez d’abord les autres pages avec « Extraire des pages » ou « Supprimer des pages ». Si le fichier final est trop lourd, utilisez « Fusionner et compresser »."
+    ],
+    [
+      "Sûr et gratuit",
+      "Les fichiers sont envoyés de façon chiffrée, traités en Allemagne et supprimés juste après le téléchargement. Sans compte, sans filigrane, sans limite quotidienne."
+    ]
+  ],
+  "faq": [
+    [
+      "Comment réunir deux fichiers PDF en un seul ?",
+      "Choisissez les deux fichiers ici, définissez l’ordre, cliquez sur « Fusionner les PDF » et téléchargez le nouveau PDF."
+    ],
+    [
+      "Ça marche sur téléphone ?",
+      "Oui, dans le navigateur sur Android et iPhone – sans appli."
+    ],
+    [
+      "Combien de PDF puis-je réunir ?",
+      "Jusqu’à 20 fichiers à la fois, chacun jusqu’à 500 Mo."
+    ],
+    [
+      "C’est gratuit ?",
+      "Oui, sans inscription et sans filigrane."
+    ]
+  ]
+},
+  "widerspruch-jobcenter": {
+  "guide": "Recours contre une décision du Jobcenter (Widerspruch)",
+  "name": "Recours Jobcenter (Widerspruch)",
+  "title": "Widerspruch Jobcenter – modèle de recours en allemand (Bürgergeld) | PDF Libre",
+  "description": "Faites un recours (Widerspruch) contre une décision du Jobcenter en allemand correct : modèle gratuit pour le Bürgergeld (ex-ALG II / Hartz IV), expliqué en français. Remplir, télécharger en PDF, signer.",
+  "h1": "Recours contre une décision du Jobcenter (Widerspruch) – en allemand correct",
+  "lead": "Vous contestez une décision (Bescheid) du Jobcenter – loyer pas entièrement pris en charge, revenu mal calculé, sanction ? Faites un recours dans un délai d’un mois. Vous remplissez le formulaire en français ; la lettre est rédigée en allemand correct, comme l’exige le Jobcenter.",
+  "steps": [
+    [
+      "Préparer la décision",
+      "Il vous faut la date de la décision et le numéro BG (Bedarfsgemeinschaft) – tous deux en haut du courrier."
+    ],
+    [
+      "Remplir le modèle",
+      "Saisissez les données, écrivez une justification ou envoyez-la plus tard, cochez « Akteneinsicht » pour consulter votre dossier."
+    ],
+    [
+      "Signer et envoyer",
+      "Imprimez le PDF, signez-le et envoyez-le en recommandé, ou déposez-le au Jobcenter contre un tampon de réception."
+    ]
+  ],
+  "article": [
+    {
+      "h": "Modèle : recours contre une décision Bürgergeld",
+      "p": [
+        "Voici à quoi ressemble un recours court qui respecte le délai (en allemand, comme il doit être envoyé). Le modèle ci-dessus le complète avec vos données :"
+      ],
+      "sample": "Widerspruch gegen den Bescheid über Bürgergeld vom TT.MM.JJJJ – BG-Nummer 12345BG0001234\n\nSehr geehrte Damen und Herren,\n\nhiermit lege ich gegen den Bescheid über Bürgergeld vom TT.MM.JJJJ (BG-Nummer 12345BG0001234) Widerspruch ein.\n\nDie Begründung reiche ich gesondert nach. Zugleich beantrage ich Akteneinsicht.\n\nBitte bestätigen Sie mir den Eingang dieses Schreibens.\n\nMit freundlichen Grüßen\nVorname Nachname"
+    },
+    [
+      "Délai : un mois",
+      "Le recours doit parvenir au Jobcenter dans le mois qui suit la notification. Une décision envoyée par la poste est réputée notifiée le quatrième jour après l’envoi. Le délai exact figure dans la « Rechtsbehelfsbelehrung » à la fin de la décision."
+    ],
+    [
+      "Motifs fréquents",
+      "Frais de logement et de chauffage pas entièrement pris en charge, revenu mal pris en compte, besoin supplémentaire oublié (grossesse, parent isolé), sanction ou demande de remboursement. Dans la justification, expliquez brièvement ce qui est faux et quels documents le prouvent."
+    ],
+    [
+      "Se faire aider",
+      "Des associations sociales (VdK, SoVD), des centres de conseil aux chômeurs et des œuvres caritatives conseillent gratuitement. Cette page n’est pas un conseil juridique."
+    ]
+  ],
+  "faq": [
+    [
+      "Comment écrire un Widerspruch au Jobcenter ?",
+      "Avec la date de la décision, le numéro BG, la phrase « hiermit lege ich Widerspruch ein » et votre signature. La justification peut suivre. Le modèle ci-dessus rédige la lettre pour vous."
+    ],
+    [
+      "Puis-je l’envoyer par e-mail ?",
+      "Un simple e-mail ne suffit généralement pas. Utilisez la lettre signée, le portail jobcenter.digital, ou déposez-la sur place."
+    ],
+    [
+      "Et si le délai est dépassé ?",
+      "Vous pouvez encore demander un réexamen selon le § 44 SGB X (Überprüfungsantrag)."
+    ]
+  ]
+},
 };

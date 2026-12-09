@@ -683,4 +683,115 @@ module.exports = {
       ["Is it free?", "Yes, no account needed."],
     ],
   },
+  "2-pdf-in-1": {
+  "guide": "Combine 2 PDFs into 1 file",
+  "name": "2 PDF in 1",
+  "title": "2 PDF in 1 – combine two PDF files into one, free | PDF Libre",
+  "description": "Combine 2 PDFs into 1 file online: merge two (or more) PDF files into a single PDF, set the order by dragging, download instantly. Free, no sign-up, up to 500 MB per file.",
+  "h1": "Combine 2 PDFs into 1 file",
+  "lead": "Two PDFs, one file: choose both files, set the order and download the result. Works the same with three, ten or twenty PDFs.",
+  "steps": [
+    [
+      "Choose both PDFs",
+      "Drop the two files into the box at once – or add them one after the other."
+    ],
+    [
+      "Check the order",
+      "Drag or use the arrows to decide which PDF comes first."
+    ],
+    [
+      "Download one PDF",
+      "Click “Merge PDFs” – your combined file is ready."
+    ]
+  ],
+  "article": [
+    [
+      "When you need 2 PDFs in one file",
+      "Typical cases: cover letter and CV for an application, front and back of an ID card, invoice and delivery note, or two chapters of a thesis. Many portals and authorities only accept a single file – “2 PDF in 1” does it in seconds."
+    ],
+    [
+      "Only some pages from one file?",
+      "If you only need certain pages from one of the PDFs, remove the others first with “Extract pages” or “Delete pages”. If the combined file is too big for a portal or an email, use “Merge & compress”."
+    ],
+    [
+      "Safe and free",
+      "Files are sent encrypted, processed in Germany and deleted right after the download. No account, no watermark, no daily limit."
+    ]
+  ],
+  "faq": [
+    [
+      "How do I combine two PDF files into one?",
+      "Choose both files here, set the order, click “Merge PDFs” and download the new PDF."
+    ],
+    [
+      "Does it work on a phone?",
+      "Yes, in the browser on Android and iPhone – no app."
+    ],
+    [
+      "How many PDFs can I combine?",
+      "Up to 20 files at once, each up to 500 MB."
+    ],
+    [
+      "Is it free?",
+      "Yes, no account and no watermark."
+    ]
+  ]
+},
+  "widerspruch-jobcenter": {
+  "guide": "German Jobcenter objection letter (Widerspruch)",
+  "name": "Jobcenter objection letter",
+  "title": "Jobcenter Widerspruch template in German – objection letter (Bürgergeld) | PDF Libre",
+  "description": "Write a Widerspruch (objection) against a Jobcenter decision in correct German: free template for Bürgergeld (formerly ALG II / Hartz IV), explained in English. Fill in, download as PDF, sign.",
+  "h1": "Jobcenter objection letter (Widerspruch) – in correct German",
+  "lead": "Disagree with a decision (Bescheid) from the Jobcenter – housing costs missing, income counted wrongly, a sanction? File an objection within one month. You fill in the form in English; the letter itself is written in correct German, as the Jobcenter requires.",
+  "steps": [
+    [
+      "Have the decision ready",
+      "You need the date of the decision and the BG number (Bedarfsgemeinschaft) – both are at the top of the letter."
+    ],
+    [
+      "Fill in the template",
+      "Enter the details, write a reason or send it later, tick “Akteneinsicht” to request your file."
+    ],
+    [
+      "Sign and submit",
+      "Print the PDF, sign it and send it by registered mail or hand it in at the Jobcenter and get a stamped copy."
+    ]
+  ],
+  "article": [
+    {
+      "h": "Sample: objection against a Bürgergeld decision",
+      "p": [
+        "This is what a short objection that meets the deadline looks like (in German, as it must be sent). The template above fills it in with your details:"
+      ],
+      "sample": "Widerspruch gegen den Bescheid über Bürgergeld vom TT.MM.JJJJ – BG-Nummer 12345BG0001234\n\nSehr geehrte Damen und Herren,\n\nhiermit lege ich gegen den Bescheid über Bürgergeld vom TT.MM.JJJJ (BG-Nummer 12345BG0001234) Widerspruch ein.\n\nDie Begründung reiche ich gesondert nach. Zugleich beantrage ich Akteneinsicht.\n\nBitte bestätigen Sie mir den Eingang dieses Schreibens.\n\nMit freundlichen Grüßen\nVorname Nachname"
+    },
+    [
+      "Deadline: one month",
+      "The objection must reach the Jobcenter within one month after the decision was notified. A decision sent by post counts as notified on the fourth day after posting. The exact deadline is in the “Rechtsbehelfsbelehrung” at the end of the decision."
+    ],
+    [
+      "Common reasons",
+      "Housing and heating costs not fully covered, income counted wrongly, an additional need (e.g. pregnancy, single parent) missing, a sanction, or a repayment demand. In the reason, briefly explain what is wrong and which documents prove it."
+    ],
+    [
+      "Getting help",
+      "Free advice is offered by social associations (VdK, SoVD), unemployment counselling centres and charities. This page is not legal advice."
+    ]
+  ],
+  "faq": [
+    [
+      "How do I write a Widerspruch to the Jobcenter?",
+      "With the date of the decision, the BG number, the sentence “hiermit lege ich Widerspruch ein” and your signature. The reason can follow later. The template above writes the letter for you."
+    ],
+    [
+      "Can I send it by email?",
+      "A plain email is usually not enough. Use the signed letter, the online portal jobcenter.digital, or hand it in in person."
+    ],
+    [
+      "What if the deadline has passed?",
+      "You can still file a review request under § 44 SGB X (Überprüfungsantrag)."
+    ]
+  ]
+},
 };
