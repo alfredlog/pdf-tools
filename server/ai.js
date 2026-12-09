@@ -468,7 +468,17 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       if (total > MAX_TRANSLATE_CHARS) throw new ApiError("Diese PDF enthält sehr viel Text. Bitte teile sie mit „PDF teilen“ in kleinere Teile auf (bis ca. 20 Seiten Fließtext).", 413);
 
       // In Paketen übersetzen; die KI gibt dieselbe Anzahl Einträge zurück
-      const system = `Übersetze jeden Eintrag der Liste ins ${LANGUAGES[target]}. Antworte nur mit JSON im Format {"items": ["…", …]} – gleiche Anzahl und Reihenfolge wie die Eingabe. Behalte Zahlen, Namen, E-Mail-Adressen und Abkürzungen bei. Übersetze natürlich und vollständig, nicht wörtlich. Ist ein Eintrag schon in der Zielsprache, gib ihn unverändert zurück. Manche Einträge enthalten die Formatierungs-Tags <b>, <i>, <u>, <s> (fett, kursiv, unterstrichen, durchgestrichen) oder Farb-Tags wie <c1>, <c2>: Behalte sie bei und setze sie um die entsprechenden übersetzten Wörter. Füge keine anderen Tags hinzu.`;
+      // Begriffe, die der Nutzer nie übersetzt haben möchte → vorab als <k> markieren
+      const keepList = String(req.body.keep || "")
+        .split(/[,;\n]/)
+        .map((x) => x.trim())
+        .filter((x) => x.length >= 2)
+        .slice(0, 30);
+      if (keepList.length) {
+        const rx = new RegExp(`(${keepList.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+        for (const b of blocks) b.markup = b.markup.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => (tag ? tag : txt.replace(rx, "<k>$1</k>")));
+      }
+      const system = `Übersetze jeden Eintrag der Liste ins ${LANGUAGES[target]}. Antworte nur mit JSON im Format {"items": ["…", …]} – gleiche Anzahl und Reihenfolge wie die Eingabe. Behalte Zahlen, Namen, E-Mail-Adressen und Abkürzungen bei. Übersetze natürlich und vollständig, nicht wörtlich. Ist ein Eintrag schon in der Zielsprache, gib ihn unverändert zurück. Manche Einträge enthalten die Formatierungs-Tags <b>, <i>, <u>, <s> (fett, kursiv, unterstrichen, durchgestrichen) oder Farb-Tags wie <c1>, <c2>: Behalte sie bei und setze sie um die entsprechenden übersetzten Wörter. Füge keine anderen Tags hinzu – außer <k>: Umschließe Eigennamen, die unverändert bleiben, mit <k>…</k> und schreibe sie exakt wie im Original: Namen von Personen, Firmen, Schulen und Hochschulen, Straßen und Adressen, Kennnummern, E-Mail- und Webadressen. Länder, Städte und Orte: Gibt es in der Zielsprache einen üblichen eigenen Namen, verwende ihn ohne <k> (Allemagne → Germany auf Englisch, Deutschland auf Deutsch; München → Munich auf Englisch). Gibt es keinen (z. B. Kinshasa, Bagira, Darmstadt), bleibt der Ort mit <k>…</k> unverändert. Bereits vorhandene <k>…</k> bleiben unverändert.${keepList.length ? ` Diese Begriffe niemals übersetzen: ${keepList.join(", ")}.` : ""}`;
       const batches = [];
       let cur = [];
       let size = 0;

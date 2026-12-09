@@ -153,6 +153,10 @@
             <option value="en">Anglais</option><option value="de">Allemand</option><option value="fr">Français</option><option value="es">Espagnol</option><option value="it">Italien</option><option value="pt">Portugais</option><option value="nl">Néerlandais</option><option value="pl">Polonais</option><option value="tr">Turc</option><option value="ro">Roumain</option><option value="ru">Russe</option><option value="uk">Ukrainien</option>
           </select>
         </div>
+        <div class="field">
+          <label for="opt-keep">Ne pas traduire (facultatif)</label>
+          <input type="text" id="opt-keep" name="keep" placeholder="ex. noms, entreprises, lieux – séparés par des virgules" maxlength="400"><small class="field__hint">Les noms de personnes, d’entreprises et d’écoles restent déjà comme dans l’original – les lieux aussi, sauf s’ils ont un nom propre dans la langue cible. Ajoutez ici d’autres termes.</small>
+        </div>
             <p class="form-error" data-error role="alert" hidden></p>
             <button type="submit" class="btn btn--primary btn--lg btn--block">Traduire</button>
             <button type="button" class="btn btn--link" data-action="reset">Choisir un autre fichier</button>

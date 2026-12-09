@@ -497,7 +497,10 @@ module.exports = [
       input: PDF,
       action: "Übersetzen",
       dropHint: "PDF mit Text, bis zu 30 Seiten",
-      options: [{ type: "select", name: "lang", label: "Übersetzen nach", choices: LANG_CHOICES }],
+      options: [
+        { type: "select", name: "lang", label: "Übersetzen nach", choices: LANG_CHOICES },
+        { type: "text", name: "keep", label: "Nicht übersetzen (optional)", placeholder: "z. B. Namen, Firmen, Orte – mit Komma getrennt", maxlength: 400, hint: "Namen von Personen, Firmen und Schulen bleiben ohnehin wie im Original – Orte auch, wenn es in der Zielsprache keinen eigenen Namen gibt. Hier kannst du weitere Begriffe festlegen." },
+      ],
     },
     steps: [
       ["PDF auswählen", "Wähle das Dokument aus, das du übersetzen möchtest – bis zu 30 Seiten."],

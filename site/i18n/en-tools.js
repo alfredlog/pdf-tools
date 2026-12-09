@@ -543,7 +543,7 @@ module.exports = {
     lead: "Translate documents into another language with AI. The new text appears where the old one was – images, tables and layout stay.",
     action: "Translate",
     dropHint: "PDF with text, up to 30 pages",
-    options: { lang: { label: "Translate into", choices: { en: "English", de: "German", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", nl: "Dutch", pl: "Polish", tr: "Turkish", ro: "Romanian", ru: "Russian", uk: "Ukrainian" } } },
+    options: { keep: { label: "Do not translate (optional)", placeholder: "e.g. names, companies, places – separated by commas", hint: "Names of people, companies and schools stay as in the original anyway – places too, unless the target language has its own name for them. Add further terms here." }, lang: { label: "Translate into", choices: { en: "English", de: "German", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", nl: "Dutch", pl: "Polish", tr: "Turkish", ro: "Romanian", ru: "Russian", uk: "Ukrainian" } } },
     steps: [
       ["Select a PDF", "Choose the document you want to translate – up to 30 pages."],
       ["Choose the language", "Choose the target language. The source language is detected automatically."],

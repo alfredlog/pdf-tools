@@ -469,16 +469,62 @@ def _ink_height(img, w):
     return max(runs) if runs else w["y1"] - w["y0"]
 
 
-def _ocr_words(gray, langs):
+def _normalize(gray):
+    """Hintergrund ausgleichen: jedes Pixel durch die (stark weichgezeichnete) Umgebung teilen.
+    Schatten und ungleichmäßiges Licht verschwinden, blasse Schrift wird kräftiger – besser für die Texterkennung."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    g = Image.fromarray(gray.astype(np.uint8))
+    small = g.resize((max(8, g.width // 16), max(8, g.height // 16)), Image.BILINEAR).filter(ImageFilter.MaxFilter(3))
+    bg = np.asarray(small.resize(g.size, Image.BILINEAR)).astype(np.float32)
+    return np.clip(gray / np.maximum(bg, 40) * 255, 0, 255)
+
+
+def _skew_angle(words):
+    """Schräglage in Grad: Steigung der Wortunterkanten innerhalb einer Zeile (Median über alle Zeilen)."""
+    import math
+    if len(words) < 6:
+        return 0.0
+    mh = sorted(w["y1"] - w["y0"] for w in words)[len(words) // 2]
+    rows = []
+    for w in sorted(words, key=lambda w: (w["y0"] + w["y1"]) / 2):
+        cy = (w["y0"] + w["y1"]) / 2
+        for r in rows:
+            if abs(cy - r[-1][0]) < mh * 0.6:
+                r.append((cy, (w["x0"] + w["x1"]) / 2, w["y1"]))
+                break
+        else:
+            rows.append([(cy, (w["x0"] + w["x1"]) / 2, w["y1"])])
+    slopes = []
+    for r in rows:
+        if len(r) >= 3:
+            xs = [p[1] for p in r]
+            ys = [p[2] for p in r]
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            var = sum((x - mx) ** 2 for x in xs)
+            if var > 0 and max(xs) - min(xs) > mh * 8:
+                slopes.append(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / var)
+    if len(slopes) < 3:
+        return 0.0
+    slope = sorted(slopes)[len(slopes) // 2]
+    return math.degrees(math.atan(slope))
+
+
+def _ocr_words(gray, langs, quick=False):
     """Zwei Tesseract-Durchläufe (Block-Modus und „verstreuter Text“) zusammenführen – jeder findet andere Zeilen.
     Überlappende Wörter: das sicherer erkannte gewinnt."""
     import numpy as np, tempfile
     from PIL import Image
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
         Image.fromarray(gray.astype(np.uint8)).save(tmp.name)
-        words = _tesseract_words(tmp.name, langs, "6") + _tesseract_words(tmp.name, langs, "11")
+        words = _tesseract_words(tmp.name, langs, "6") if quick else _tesseract_words(tmp.name, langs, "6") + _tesseract_words(tmp.name, langs, "11")
     os.unlink(tmp.name)
-    words.sort(key=lambda w: -w["conf"])
+    return _dedupe(words)
+
+
+def _dedupe(words):
+    """Überlappende Wörter aus mehreren Durchläufen: das sicherer erkannte gewinnt."""
+    words = sorted(words, key=lambda w: -w["conf"])
     kept = []
     for w in words:
         a = (w["x1"] - w["x0"]) * (w["y1"] - w["y0"])
@@ -509,8 +555,19 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
         pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False)
         img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
         gray = img.mean(axis=2)
+        from PIL import Image
+        base_name = None
+        # Schräglage (schief fotografiert) messen und das Bild gerade drehen – dann bleiben Wörter einer Zeile zusammen
+        angle = _skew_angle(_ocr_words(_remove_rules(_normalize(gray)), langs, quick=True))
+        if abs(angle) > 0.25:
+            pil = Image.fromarray(img).rotate(angle, resample=Image.BICUBIC, fillcolor=tuple(int(x) for x in np.percentile(img.reshape(-1, 3), 90, axis=0)))
+            img = np.asarray(pil).copy()
+            gray = img.mean(axis=2)
+            base_name = f"scanbase_{pno}.jpg"
+            pil.save(os.path.join(os.path.dirname(os.path.abspath(out_path)), base_name), quality=90)
         clean = _remove_rules(gray)
-        words = _ocr_words(clean, langs)
+        # Originalbild und ausgeglichenes Bild lesen und zusammenführen – jede Variante findet andere Zeilen
+        words = _dedupe(_ocr_words(_remove_rules(gray), langs) + _ocr_words(_remove_rules(_normalize(gray)), langs))
         k = 1 / zoom  # Pixel → PDF-Punkte
         good = []
         for w in words:
@@ -570,7 +627,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             box = [min(w["x0"] for w in ws), ys0[len(ys0) // 2], max(w["x1"] for w in ws), ys1[len(ys1) // 2]]
             # Höhe: höchstes Wort der Zeile (Ober- bis Unterlänge) – nicht die Gesamtbox, die bei schiefen Fotos wächst
             hs = sorted(_ink_height(clean, w) for w in ws)
-            units.append({"key": key, "box": box, "text": text, "h": hs[-1] if len(hs) < 3 else hs[-2], "n": len(ws)})
+            units.append({"key": key, "box": box, "text": text, "h": hs[-1] if len(hs) < 3 else hs[-2], "n": len(ws), "ws": ws})
         units.sort(key=lambda u: (u["box"][1], u["box"][0]))
         # 3) Fließtext: Zeile läuft bis (fast) zum rechten Rand → mit der nächsten Zeile verbinden
         right = max(u["box"][2] for u in units) if units else 0
@@ -586,11 +643,14 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                     m["lines"].append(u["box"])
                     m["hs"].append(u["h"])
                     m["text"] += " " + u["text"]
+                    m["ws"] += u["ws"]
                     continue
-            merged.append({"key": u["key"], "lines": [u["box"]], "text": u["text"], "h": u["h"], "hs": [u["h"]]})
+            merged.append({"key": u["key"], "lines": [u["box"]], "text": u["text"], "h": u["h"], "hs": [u["h"]], "ws": list(u["ws"])})
         page_mid = pix.width / 2
-        from PIL import Image
         outdir = os.path.dirname(os.path.abspath(out_path))
+        erased = img.copy()  # Seitenbild, in dem nur die erkannten Schriftpixel mit Papierfarbe übermalt sind
+        erase_name = f"scanerase_{pno}.jpg"
+        hruns, vruns = [], []  # für die Erkennung „mit/ohne Serifen“
         for ui, m in enumerate(merged):
             x0 = min(b[0] for b in m["lines"]); y0 = min(b[1] for b in m["lines"])
             x1 = max(b[2] for b in m["lines"]); y1 = max(b[3] for b in m["lines"])
@@ -618,9 +678,45 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             # Patch etwas höher als die Zeile: Ober-/Unterlängen ragen über die Median-Box hinaus
             ext = int((y1 - y0) * 0.22)
             py0, py1 = max(0, y0 - ext), min(pix.height, y1 + ext)
-            crop = img[py0:py1, px0:px1].copy()
             paper_l = float(np.mean(paper)) * 255
-            txt = clean[py0:py1, px0:px1] < paper_l - 28
+            # OCR-Kästen sind oft etwas zu niedrig: Buchstaben, die aus dem Kasten ragen, über die Tinte verfolgen
+            grow = int((y1 - y0) * 0.6)
+            gy0, gy1 = max(0, y0 - grow), min(pix.height, y1 + grow)
+            inkg = clean[gy0:gy1, px0:px1] < paper_l - 28
+            # nicht über eine Tabellenlinie hinweg in die Nachbarzeile wachsen (die könnte unerkannt sein)
+            Wg = max(200, (px1 - px0) // 2)
+            barrier = (gray[gy0:gy1, max(0, px0 - Wg):min(pix.width, px1 + Wg)] < paper_l - 28).mean(axis=1) > 0.5
+            inkg[barrier] = False
+            # Tinte anderer Zeilen gehört nicht zu dieser Zeile (Unterlänge der Zeile darüber, Unterstreichung …)
+            mcy = (y0 + y1) / 2
+            for other in merged:
+                if other is m:
+                    continue
+                for ob in other["lines"]:
+                    if ob[2] <= px0 or ob[0] >= px1 or ob[3] <= gy0 or ob[1] >= gy1:
+                        continue
+                    ocy = (ob[1] + ob[3]) / 2
+                    mid = (mcy + ocy) / 2
+                    r0, r1 = (ob[1] - 4, min(ob[3] + 4, mid)) if ocy < mcy else (max(ob[1] - 4, mid), ob[3] + 4)
+                    r0, r1 = int(max(gy0, r0)) - gy0, int(min(gy1, r1)) - gy0
+                    if r1 > r0:
+                        inkg[r0:r1, max(0, ob[0] - px0):max(0, ob[2] - px0)] = False
+            reach_m = np.zeros_like(inkg)
+            reach_m[py0 - gy0:py1 - gy0] = inkg[py0 - gy0:py1 - gy0]
+            for _ in range(grow):
+                nxt = reach_m.copy()
+                nxt[1:] |= reach_m[:-1]
+                nxt[:-1] |= reach_m[1:]
+                nxt[:, 1:] |= reach_m[:, :-1]
+                nxt[:, :-1] |= reach_m[:, 1:]
+                nxt &= inkg
+                if (nxt == reach_m).all():
+                    break
+                reach_m = nxt
+            rows_any = np.where(reach_m.any(axis=1))[0]
+            if len(rows_any):
+                py0, py1 = gy0 + rows_any.min(), gy0 + rows_any.max() + 1
+            txt = reach_m[py0 - gy0:py1 - gy0]
             dil = txt.copy()
             for _ in range(3):  # Kantenpixel (Kantenglättung) mitnehmen
                 d2 = dil.copy()
@@ -634,15 +730,50 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             # Prüfung in einem breiteren Streifen: Linien laufen weit über den Text hinaus, Schrift nicht
             W = max(200, (px1 - px0) // 2)
             wide = gray[py0:py1, max(0, px0 - W):min(pix.width, px1 + W)] < paper_l - 28
-            rows_line = wide.mean(axis=1) > 0.6
+            widec = clean[py0:py1, max(0, px0 - W):min(pix.width, px1 + W)] < paper_l - 28
+            rows_line = (wide.mean(axis=1) > 0.6) & (widec.mean(axis=1) < 0.3)  # im bereinigten Bild weg = Linie
             for i in np.where(rows_line)[0]:
                 dil[max(0, i - 1):i + 2, :] = False
             tall = gray[max(0, py0 - 150):min(pix.height, py1 + 150), px0:px1] < paper_l - 28
-            cols_line = tall.mean(axis=0) > 0.7
+            tallc = clean[max(0, py0 - 150):min(pix.height, py1 + 150), px0:px1] < paper_l - 28
+            # linksbündige Zeilen haben Buchstabenstämme genau untereinander – die bleiben im bereinigten Bild, Linien nicht
+            # sehr lange senkrechte Striche (Tabellenrand, auch leicht schief) sind immer Linien
+            tall2 = gray[max(0, py0 - 500):min(pix.height, py1 + 500), max(0, px0 - 3):min(pix.width, px1 + 3)] < paper_l - 28
+            t2 = tall2.mean(axis=0)
+            t2 = np.maximum.reduce([t2[i:i + px1 - px0] for i in range(min(7, len(t2) - (px1 - px0) + 1))])
+            cols_line = (tall.mean(axis=0) > 0.7) & ((tallc.mean(axis=0) < 0.3) | (t2 > 0.8))
             for j in np.where(cols_line)[0]:
                 dil[:, max(0, j - 1):j + 2] = False
             # Pixel, die die Linienentfernung als Linie erkannt hat (im Original dunkel, im bereinigten Bild weiß), bleiben
             rule = (gray[py0:py1, px0:px1] < paper_l - 28) & (clean[py0:py1, px0:px1] >= 250)
+            # Nur Linien schützen, die über den Text hinausgehen (Tabellenrahmen). Eine Unterstreichung endet mit
+            # dem Text – sie wird mit radiert, denn die Übersetzung wird neu unterstrichen.
+            L0, R0 = max(0, px0 - W), min(pix.width, px1 + W)
+            rule_all = rule.copy()
+            for i in np.where(rule.any(axis=1))[0]:
+                # die Linie in dieser Pixelzeile nach links und rechts verfolgen (kleine Lücken erlaubt)
+                rowd = (gray[max(0, py0 + i - 1):py0 + i + 2, L0:R0] < paper_l - 28).any(axis=0)
+                cols = np.where(rule[i])[0] + (px0 - L0)
+                lo, hi = cols.min(), cols.max()
+                gap = 0
+                while lo > 0 and gap <= 4:
+                    lo -= 1
+                    gap = 0 if rowd[lo] else gap + 1
+                gap = 0
+                while hi < len(rowd) - 1 and gap <= 4:
+                    hi += 1
+                    gap = 0 if rowd[hi] else gap + 1
+                # Ein Tabellenrahmen läuft deutlich weiter (> 1 Zeilenhöhe); ein senkrechter Rand direkt neben dem
+                # Text verlängert den Lauf nur um ein paar Pixel – das zählt nicht als Linie
+                reach = max(30, y1 - y0)
+                if lo + L0 > px0 - reach and hi + L0 < px1 + reach:
+                    rule[i] = False  # endet mit dem Text → Unterstreichung, wird mit radiert
+            # freigegebene Unterstreichungen ausdrücklich mit radieren (im bereinigten Bild fehlen sie)
+            und = rule_all & ~rule
+            und2 = und.copy()
+            und2[1:] |= und[:-1]
+            und2[:-1] |= und[1:]
+            dil |= und2
             rule2 = rule.copy()
             rule2[1:] |= rule[:-1]
             rule2[:-1] |= rule[1:]
@@ -654,10 +785,23 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                 for ob in other["lines"]:
                     ox0, oy0, ox1, oy1 = ob[0] - px0, ob[1] - py0, ob[2] - px0, ob[3] - py0
                     if ox1 > 0 and oy1 > 0 and ox0 < dil.shape[1] and oy0 < dil.shape[0]:
-                        dil[max(0, oy0):max(0, oy1), max(0, ox0):max(0, ox1)] = False
-            crop[dil] = (np.array(paper) * 255).astype(np.uint8)
-            patch_name = f"scanpatch_{pno}_{ui}.png"
-            Image.fromarray(crop).save(os.path.join(outdir, patch_name))
+                        # Überlappen sich die Kästen, gehört jede Pixelzeile der Zeile, deren Mitte näher liegt
+                        # (sonst bleiben Oberlängen dieser Zeile stehen, weil der Kasten darüber zu tief reicht)
+                        mc, oc = (y0 + y1) / 2 - py0, (oy0 + oy1) / 2
+                        mid = int((mc + oc) / 2)
+                        r0, r1 = (oy0, min(oy1, mid)) if oc < mc else (max(oy0, mid), oy1)
+                        if r1 > r0:
+                            dil[max(0, r0):max(0, r1), max(0, ox0):max(0, ox1)] = False
+            erased[py0:py1, px0:px1][dil] = (np.array(paper) * 255).astype(np.uint8)
+            # Strichformen sammeln: waagerechte Läufe = Breite senkrechter Striche, senkrechte = Dicke waagerechter
+            tb = clean[y0:y1, x0:x1] < 128
+            for row in tb[:: max(1, tb.shape[0] // 8)]:
+                d = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+                hruns.extend((np.where(d == -1)[0] - np.where(d == 1)[0]).tolist())
+            for col in tb.T[:: max(1, tb.shape[1] // 40)]:
+                d = np.diff(np.concatenate([[0], col.astype(np.int8), [0]]))
+                vr = (np.where(d == -1)[0] - np.where(d == 1)[0])
+                vruns.extend(vr[vr < (y1 - y0) * 0.3].tolist())
             size = sorted(m["hs"])[len(m["hs"]) // 2] * k * 0.95
             align = "left"
             if len(m["lines"]) == 1 and abs((x0 + x1) / 2 - page_mid) < m["h"] * 1.5 and x0 > pix.width * 0.12:
@@ -668,10 +812,18 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                 "color": "#%02x%02x%02x" % tuple(int(c) for c in ink), "font": "Helvetica", "bold": False, "italic": False,
                 "underline": False, "strike": False, "serif": False, "mono": False, "align": align, "single": len(m["lines"]) == 1,
                 "decos": [], "palette": {}, "scanned": True, "paper": paper, "density": density, "stroke": round(stroke, 3), "room": round(m["h"] * k * 0.2, 2),
-                "patch": patch_name, "patch_bbox": [round(px0 * k, 2), round(py0 * k, 2), round(px1 * k, 2), round(py1 * k, 2)],
+                "erase": erase_name, "zoom": zoom, "vpad": round(max(ext, y0 - py0, py1 - y1) * k, 2), "base": base_name,
+                "words": [[w["text"], round(w["x0"] * k, 2), round(w["y0"] * k, 2), round(w["x1"] * k, 2), round(w["y1"] * k, 2)] for w in sorted(m["ws"], key=lambda w: (w["y0"] // max(1, m["h"]), w["x0"]))],
             })
+        Image.fromarray(erased).save(os.path.join(outdir, erase_name), quality=92)
         # „fett“: deutlich mehr Tinte pro Fläche als der Durchschnitt der Seite
         page_units = [b for b in blocks if b["page"] == pno]
+        # Serifenschrift (Times & Co.): waagerechte Striche deutlich dünner als senkrechte
+        if page_units and len(hruns) > 50 and len(vruns) > 50:
+            serif = (sorted(vruns)[len(vruns) // 2] / max(1, sorted(hruns)[len(hruns) // 2])) < 0.75
+            for b in page_units:
+                b["serif"] = serif
+                b["font"] = "Times" if serif else "Helvetica"
         # Fließtext und Tabellen haben in echten Dokumenten eine einheitliche Größe: nahe am Median → Median
         if page_units:
             body = sorted(b["size"] for b in page_units)[len(page_units) // 2]
@@ -820,15 +972,97 @@ def _html(translation, palette=None):
     return res
 
 
+def _nw(t):
+    """Vergleichsform eines Textes: ohne Tags, Satzzeichen und Groß/Klein."""
+    return re.sub(r"[\W_]+", "", html.unescape(re.sub(r"<[^>]*>", "", t or ""))).lower()
+
+
+def _plan_split(b, words):
+    """Zeile um Eigennamen herum aufteilen: Die KI hat Namen, Firmen, Orte usw. mit <k>…</k> markiert.
+    Diese Wörter bleiben im Original stehen (Schrift bzw. Bildpunkte), nur die Stücke dazwischen werden
+    gelöscht und an derselben Stelle übersetzt eingesetzt. Ergebnis: (Lösch-Rechtecke, [(Text, Rechteck)])
+    oder None, wenn das nicht sauber geht (dann wird die ganze Zeile neu gesetzt)."""
+    t = b.get("translation") or ""
+    if "<k>" not in t or not b.get("single") or not words:
+        return None
+    parts = re.split(r"<k>(.*?)</k>", t, flags=re.S)
+    texts, keeps = parts[0::2], parts[1::2]
+    spans, pos = [], 0
+    for K in keeps:  # gemerkte Wörter in derselben Reihenfolge im Original suchen
+        target = _nw(K)
+        if not target:
+            return None
+        found = None
+        for i in range(pos, len(words)):
+            acc = ""
+            for j in range(i, min(len(words), i + 12)):
+                acc += _nw(words[j][0])
+                if acc == target:
+                    found = (i, j)
+                    break
+                if not target.startswith(acc):
+                    break
+            if found:
+                break
+        if not found:
+            return None
+        spans.append(found)
+        pos = found[1] + 1
+    size = b["size"]
+    box = pymupdf.Rect(b["bbox"])
+    right_room = (b.get("side") or [0, 0])[1]
+    krects = [pymupdf.Rect(min(w[1] for w in words[i:j + 1]), box.y0, max(w[3] for w in words[i:j + 1]), box.y1) for i, j in spans]
+    gaps = [words[: spans[0][0]]] + [words[spans[k - 1][1] + 1 : spans[k][0]] for k in range(1, len(spans))] + [words[spans[-1][1] + 1 :]]
+    erase, pieces = [], []
+    for i, piece in enumerate(texts):
+        piece = piece.strip()
+        if i > 0:  # Satzzeichen, das schon am gemerkten Wort hängt („Kinshasa,“), nicht doppeln
+            last = words[spans[i - 1][1]][0][-1:]
+            if last and not last.isalnum() and piece.startswith(last):
+                piece = piece[1:].strip()
+        left = krects[i - 1].x1 + size * 0.28 if i > 0 else box.x0
+        right = krects[i].x0 - size * 0.28 if i < len(krects) else box.x1 + right_room + 2
+        if _nw(piece) and right - left < size * 1.2:
+            return None  # kein Platz für das Stück
+        for w in gaps[i]:
+            erase.append(pymupdf.Rect(w[1], w[2], w[3], w[4]))
+        if piece:
+            pieces.append((piece, pymupdf.Rect(left, box.y0, right, box.y1 + b.get("room", size * 0.3))))
+        elif not gaps[i]:
+            continue
+    return erase, pieces, krects
+
+
+class _Eraser:
+    """Bei Scans: Ausschnitte aus dem „radierten“ Seitenbild (nur Schriftpixel entfernt) über das Original legen."""
+
+    def __init__(self, base_dir):
+        self.base_dir, self.cache = base_dir, {}
+
+    def put(self, page, b, rect):
+        from PIL import Image
+        import io
+        path = os.path.join(self.base_dir, b["erase"])
+        if path not in self.cache:
+            self.cache[path] = Image.open(path).convert("RGB")
+        im, z = self.cache[path], b["zoom"]
+        r = rect & page.rect
+        box = (int(r.x0 * z), int(r.y0 * z), int(r.x1 * z) + 1, int(r.y1 * z) + 1)
+        if box[2] <= box[0] or box[3] <= box[1]:
+            return
+        buf = io.BytesIO()
+        im.crop(box).save(buf, "PNG")
+        page.insert_image(pymupdf.Rect(box[0] / z, box[1] / z, box[2] / z, box[3] / z), stream=buf.getvalue())
+
+
 def cmd_apply(in_path, blocks_path, out_path):
     doc = open_pdf(in_path)
     with open(blocks_path, encoding="utf-8") as fh:
         blocks = json.load(fh)["blocks"]
     by_page = {}
-    norm = lambda t: re.sub(r"[\W_]+", "", re.sub(r"<[^>]*>", "", html.unescape(t or ""))).lower()
     for b in blocks:
         # Übersetzung gleich Original (Namen, Zahlen, Stempeltext)? Dann bleibt die Stelle unangetastet.
-        if b.get("translation") and norm(b["translation"]) == norm(b.get("text")):
+        if b.get("translation") and _nw(b["translation"]) == _nw(b.get("text")):
             b["translation"] = ""
     for b in blocks:
         if b.get("translation"):
@@ -840,36 +1074,92 @@ def cmd_apply(in_path, blocks_path, out_path):
         if b.get("translation"):
             key = (_family(b.get("font")), b.get("mono"), b.get("serif"))
             chars.setdefault(key, set()).update(c for c in re.sub(r"<[^>]*>", "", html.unescape(b["translation"])) if not c.isspace())
+    eraser = _Eraser(os.path.dirname(os.path.abspath(blocks_path)))
     for pno, items in by_page.items():
         page = doc[pno]
-        # 1) Originaltext entfernen (nur Text – Bilder, Linien und Hintergründe bleiben).
-        #    Bei Scans steht der Text im Bild: die Stelle wird mit der Papierfarbe rundherum abgedeckt.
-        pix = page.get_pixmap(dpi=50) if any(b.get("scanned") for b in items) else None
+        # Zeilen, die NICHT neu geschrieben werden (Zahlen, Namen, unverändert) – deren Schrift darf nicht verschwinden
+        keep_ids = {id(o) for o in items}
+        page_blocks = [o for o in blocks if o["page"] == pno and id(o) not in keep_ids]
+        # 0) Gerade gezogener Scan: das begradigte Seitenbild liegt über dem Original
+        base = next((b.get("base") for b in items if b.get("base")), None)
+        if base:
+            page.insert_image(page.rect, filename=os.path.join(eraser.base_dir, base))
+        # 1) Aufteilung um Eigennamen planen (Wörter vor dem Löschen erfassen)
+        pdf_words = None
         for b in items:
-            if b.get("patch"):
-                continue  # Scan: wird unten mit dem Patch-Bild abgedeckt
+            if b.get("scanned"):
+                words = [tuple(w) for w in b.get("words", [])]
+            else:
+                if pdf_words is None:
+                    pdf_words = page.get_text("words")
+                bb = pymupdf.Rect(b["bbox"]) + (-1, -1, 1, 1)
+                words = sorted(((w[4], w[0], w[1], w[2], w[3]) for w in pdf_words if bb.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2))), key=lambda w: (round(w[2]), w[1]))
+            b["_split"] = _plan_split(b, words)
+            if not b["_split"]:
+                b["translation"] = re.sub(r"</?k>", "", b["translation"])
+        # 2) Originaltext entfernen (nur Text – Bilder, Linien und Hintergründe bleiben).
+        #    Scans: nur die Schriftpixel werden mit dem „radierten“ Seitenbild überdeckt.
+        pix = None
+        redacted = False
+        for b in items:
+            rects = b["_split"][0] if b["_split"] else [pymupdf.Rect(b["bbox"])]
+            if b.get("scanned") and b.get("erase"):
+                vp = b.get("vpad", 0)
+                others = [pymupdf.Rect(o["bbox"]) for o in page_blocks]
+                # stehen bleibende Namen (<k>) aller Zeilen der Seite schützen
+                others += [kr for o in items if o.get("_split") for kr in o["_split"][2] if o is not b]
+                for r in rects:
+                    rr = r + (-2 / b["zoom"] * 3, -vp, 2 / b["zoom"] * 3, vp)
+                    # nicht in benachbarte Zeilen hineinreichen (deren Schrift ist im radierten Bild ebenfalls weg)
+                    for o in others:
+                        if min(o.x1, rr.x1) - max(o.x0, rr.x0) <= 0:
+                            continue
+                        oc, rc = (o.y0 + o.y1) / 2, (r.y0 + r.y1) / 2
+                        if oc > rc and o.y0 < rr.y1:  # unveränderte Zeile darunter
+                            rr.y1 = max(rc, o.y0)
+                        if oc < rc and o.y1 > rr.y0:  # unveränderte Zeile darüber
+                            rr.y0 = min(rc, o.y1)
+                    eraser.put(page, b, rr)
+                continue
             fill = False
-            if b.get("scanned") and b.get("paper"):
-                fill = tuple(b["paper"])
-            elif b.get("scanned") and pix:
-                fill = _paper_color(pix, page, pymupdf.Rect(b["bbox"]))
+            if b.get("scanned"):
+                if pix is None:
+                    pix = page.get_pixmap(dpi=50)
+                fill = tuple(b["paper"]) if b.get("paper") else _paper_color(pix, page, pymupdf.Rect(b["bbox"]))
             pad = b["size"] * 0.12 if fill else 0
-            page.add_redact_annot(pymupdf.Rect(b["bbox"]) + (-pad, -pad, pad, pad), fill=fill, cross_out=False)
-        if any(not b.get("patch") for b in items):
+            for r in rects:
+                page.add_redact_annot(r + (-pad, -pad, pad, pad), fill=fill, cross_out=False)
+                redacted = True
+        if redacted:
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
-        for b in items:
-            if b.get("patch"):
-                pp = os.path.join(os.path.dirname(os.path.abspath(blocks_path)), b["patch"])
-                if os.path.exists(pp):
-                    page.insert_image(pymupdf.Rect(b["patch_bbox"]), filename=pp)
-        # 2) Unter-/Durchstreichungen entfernen – sie werden mit dem neuen Text neu gezeichnet
-        decos = [r for b in items for r in b.get("decos", [])]
+        # 3) Unter-/Durchstreichungen entfernen – sie werden mit dem neuen Text neu gezeichnet
+        decos = [r for b in items if not b["_split"] for r in b.get("decos", [])]
         if decos:
             for r in decos:
                 page.add_redact_annot(pymupdf.Rect(r) + (-0.5, -0.5, 0.5, 0.5), fill=False, cross_out=False)
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_NONE)
-        # 3) Übersetzung in denselben Bereich setzen (plus freien Platz darunter); zu lange Texte werden verkleinert
+        # 4) Übersetzung einsetzen; zu lange Texte werden verkleinert
         for b in items:
+            family = fonts.family_for(b, chars.get((_family(b.get("font")), b.get("mono"), b.get("serif")), set()))
+            deco = " ".join(x for x, on in (("underline", b.get("underline")), ("line-through", b.get("strike"))) if on) or "none"
+
+            def style(align):
+                return (
+                    f"font-family: {family}; font-size: {b['size']}px; color: {b.get('color', '#000000')}; text-align: {align};"
+                    f" font-weight: {'bold' if b.get('bold') else 'normal'}; font-style: {'italic' if b.get('italic') else 'normal'};"
+                    f" text-decoration: {deco}; line-height: 1.15;"
+                )
+
+            if b["_split"]:
+                for piece, r in b["_split"][1]:
+                    r = pymupdf.Rect(r)
+                    if r.width < 2 or r.height < 2 or not piece.strip():
+                        continue  # leeres oder winziges Stück (z. B. nur Leerzeichen zwischen zwei Namen)
+                    try:
+                        page.insert_htmlbox(r, f'<div style="{style("left")}">{_html(piece, b.get("palette"))}</div>', css="\n".join(fonts.css), archive=fonts.archive)
+                    except (OverflowError, ValueError):
+                        pass
+                continue
             rect = pymupdf.Rect(b["bbox"])
             rect.x1 += 2
             rect.y1 += b.get("room", max(1.0, b["size"] * 0.3))
@@ -883,13 +1173,7 @@ def cmd_apply(in_path, blocks_path, out_path):
                 rect.x0 -= left
             else:
                 rect.x1 += right
-            family = fonts.family_for(b, chars.get((_family(b.get("font")), b.get("mono"), b.get("serif")), set()))
-            deco = " ".join(x for x, on in (("underline", b.get("underline")), ("line-through", b.get("strike"))) if on) or "none"
-            style = (
-                f"font-family: {family}; font-size: {b['size']}px; color: {b.get('color', '#000000')}; text-align: {b.get('align', 'left')};"
-                f" font-weight: {'bold' if b.get('bold') else 'normal'}; font-style: {'italic' if b.get('italic') else 'normal'};"
-                f" text-decoration: {deco}; line-height: 1.15;"
-            )
+
             def flat_lines():
                 # alle waagerechten Linienstücke der Seite (MuPDF fasst Unterstreichungen zu einem Pfad zusammen)
                 out = []
@@ -903,7 +1187,7 @@ def cmd_apply(in_path, blocks_path, out_path):
                 return out
 
             before = set(flat_lines()) if b.get("deco_color") else None
-            page.insert_htmlbox(rect, f'<div style="{style}">{_html(b["translation"], b.get("palette"))}</div>', css="\n".join(fonts.css), archive=fonts.archive)
+            page.insert_htmlbox(rect, f'<div style="{style(align)}">{_html(b["translation"], b.get("palette"))}</div>', css="\n".join(fonts.css), archive=fonts.archive)
             if before is not None:
                 # Die neue Unterstreichung hat die Textfarbe – in der Originalfarbe exakt darüber zeichnen
                 col = tuple(int(b["deco_color"][i:i + 2], 16) / 255 for i in (1, 3, 5))
