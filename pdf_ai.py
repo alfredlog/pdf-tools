@@ -2296,6 +2296,9 @@ def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
             rect = pymupdf.Rect(cx - half, y0, cx + half, y1)
         elif align == "right":
             L, Rr = limits(y0, y1, eb.x1 - 1)
+            # genug Platz für die Übersetzung lassen, auch wenn links eine Grafik (Stempel) beginnt
+            need = len(re.sub(r"<[^>]+>", "", tr or b["text"])) * size * 0.52 + size
+            L = max(margin, min(L, eb.x1 - need))
             rect = pymupdf.Rect(L, y0, eb.x1 + 2, y1)
         else:
             x0 = b["bbox"][0]
