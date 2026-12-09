@@ -402,6 +402,296 @@ def cmd_blocks(in_path, out_path, scanned=""):
         json.dump({"blocks": blocks, "pageCount": doc.page_count, "maxPages": MAX_TRANSLATE_PAGES}, fh, ensure_ascii=False)
 
 
+# ---------------------------------------------------------------------------- Gescannte Seiten (Foto, Scan)
+def _tesseract_words(img_path, langs, psm="3"):
+    """Tesseract direkt (TSV): jedes Wort mit Box und Erkennungssicherheit (conf)."""
+    out = subprocess.run(["tesseract", img_path, "-", "-l", langs, "--psm", psm, "tsv"], capture_output=True, text=True, timeout=240).stdout
+    words = []
+    for row in out.splitlines()[1:]:
+        c = row.split("\t")
+        if len(c) < 12 or c[0] != "5" or not c[11].strip():
+            continue
+        words.append({"x0": int(c[6]), "y0": int(c[7]), "x1": int(c[6]) + int(c[8]), "y1": int(c[7]) + int(c[9]), "conf": float(c[10]), "text": c[11]})
+    return words
+
+
+def _remove_rules(gray):
+    """Lange waagerechte und senkrechte Linien (Tabellenrahmen, Unterstreichungen) aus dem Bild entfernen.
+    Tesseract übersieht sonst ganze Tabellenzeilen und misst die Wörter samt Rahmen (zu hohe Boxen)."""
+    import numpy as np
+    dark = gray < 150
+    L = max(40, gray.shape[1] // 25)
+
+    def along(mask, axis):
+        n = mask.shape[axis]
+        if n <= L:
+            return np.zeros_like(mask)
+        cs = np.concatenate([np.zeros_like(mask.take([0], axis=axis), dtype=np.int32), np.cumsum(mask, axis=axis, dtype=np.int32)], axis=axis)
+        full = (cs.take(range(L, n + 1), axis=axis) - cs.take(range(0, n - L + 1), axis=axis)) >= L * 0.92
+        cf = np.concatenate([np.zeros_like(full.take([0], axis=axis), dtype=np.int32), np.cumsum(full, axis=axis, dtype=np.int32)], axis=axis)
+        idx = np.arange(n)
+        lo, hi = np.clip(idx - L + 1, 0, full.shape[axis]), np.clip(idx + 1, 0, full.shape[axis])
+        return ((cf.take(hi, axis=axis) - cf.take(lo, axis=axis)) > 0) & mask
+
+    m = along(dark, 1) | along(dark, 0)
+    m2 = m.copy()
+    m2[1:] |= m[:-1]
+    m2[:-1] |= m[1:]
+    m2[:, 1:] |= m[:, :-1]
+    m2[:, :-1] |= m[:, 1:]
+    out = gray.copy()
+    out[m2] = 255
+    return out
+
+
+def _ink_height(img, w):
+    """Echte Schrifthöhe eines Worts: größter zusammenhängender Bereich von Pixelzeilen mit Tinte.
+    Reste von Tabellenlinien über oder unter dem Wort (durch eine Lücke getrennt) zählen nicht mit."""
+    import numpy as np
+    crop = img[max(0, w["y0"]):w["y1"], max(0, w["x0"]):w["x1"]]
+    if crop.size == 0:
+        return w["y1"] - w["y0"]
+    prof = (crop < 128).mean(axis=1) > 0.02
+    best = cur = gap = 0
+    runs = []
+    start = None
+    for i, on in enumerate(list(prof) + [False] * 4):
+        if on:
+            if start is None:
+                start = i
+            gap = 0
+            end = i
+        elif start is not None:
+            gap += 1
+            if gap > 3:  # mehr als 3 leere Zeilen = neuer Bereich
+                runs.append(end - start + 1)
+                start, gap = None, 0
+    return max(runs) if runs else w["y1"] - w["y0"]
+
+
+def _ocr_words(gray, langs):
+    """Zwei Tesseract-Durchläufe (Block-Modus und „verstreuter Text“) zusammenführen – jeder findet andere Zeilen.
+    Überlappende Wörter: das sicherer erkannte gewinnt."""
+    import numpy as np, tempfile
+    from PIL import Image
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+        Image.fromarray(gray.astype(np.uint8)).save(tmp.name)
+        words = _tesseract_words(tmp.name, langs, "6") + _tesseract_words(tmp.name, langs, "11")
+    os.unlink(tmp.name)
+    words.sort(key=lambda w: -w["conf"])
+    kept = []
+    for w in words:
+        a = (w["x1"] - w["x0"]) * (w["y1"] - w["y0"])
+        dup = False
+        for k in kept:
+            ix = min(w["x1"], k["x1"]) - max(w["x0"], k["x0"])
+            iy = min(w["y1"], k["y1"]) - max(w["y0"], k["y0"])
+            if ix > 0 and iy > 0 and ix * iy > 0.4 * min(a, (k["x1"] - k["x0"]) * (k["y1"] - k["y0"])):
+                dup = True
+                break
+        if not dup:
+            kept.append(w)
+    return kept
+
+
+def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
+    """Übersetzungsblöcke für gescannte Seiten – Zeile für Zeile statt über die (ungenaue) OCR-Textschicht.
+    - Tabellenlinien vor der Erkennung entfernen, zwei Tesseract-Modi kombinieren
+    - nur Wörter mit hoher Erkennungssicherheit (Stempel, Unterschriften, Logos fallen weg)
+    - Zeilen geometrisch bilden und an großen Lücken teilen (Tabellenspalten); reine Zahlen bleiben im Bild
+    - Fließtext-Zeilen, die bis zum rechten Rand laufen, werden zu Absätzen verbunden
+    - Schriftgröße aus der Wortgröße, Papier- und Schriftfarbe aus dem Bild, „fett“ aus der Tintendichte"""
+    import numpy as np
+    doc = open_pdf(in_path)
+    blocks = []
+    for pno, page in enumerate(doc.pages(0, min(doc.page_count, MAX_TRANSLATE_PAGES))):
+        zoom = 3000 / max(page.rect.width, page.rect.height)  # lange Seite ≈ 3000 px (A4 ≈ 260 dpi)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False)
+        img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
+        gray = img.mean(axis=2)
+        clean = _remove_rules(gray)
+        words = _ocr_words(clean, langs)
+        k = 1 / zoom  # Pixel → PDF-Punkte
+        good = []
+        for w in words:
+            t = w["text"]
+            cw = (w["x1"] - w["x0"]) / max(1, len(t))
+            lead = re.match(r"^[_“”„\"'\[\]|(){}~—–-]+", t)
+            trail = re.search(r"[_“”„\"'\[\]|{}~—–]+$", t)
+            if lead:
+                w["x0"] += int(cw * len(lead.group(0)))
+                t = t[len(lead.group(0)):]
+            if trail and t:
+                w["x1"] -= int(cw * len(trail.group(0)))
+                t = t[: -len(trail.group(0))]
+            w["text"] = t
+            w["junk"] = bool(lead or trail)
+            if t and w["conf"] >= 55 and re.search(r"[0-9A-Za-zÀ-ÿ]", t) and w["x1"] > w["x0"]:
+                good.append(w)
+        if not good:
+            continue
+        mh = sorted(w["y1"] - w["y0"] for w in good)[len(good) // 2]
+        # Wörter mit Rahmenresten sind oft nach oben gestreckt (Linienrest über dem Wort): Box von oben kürzen
+        for w in good:
+            if w["junk"] and (w["y1"] - w["y0"]) > mh * 1.25:
+                w["y0"] = w["y1"] - int(mh * 1.05)
+        # Zeilen geometrisch bilden: gleiche Höhe (Mittelpunkt) = gleiche Zeile
+        good.sort(key=lambda w: (w["y0"] + w["y1"]) / 2)
+        rows = []
+        for w in good:
+            cy = (w["y0"] + w["y1"]) / 2
+            for r in rows:
+                if abs(cy - r["cy"]) < max(mh, w["y1"] - w["y0"]) * 0.45:
+                    r["ws"].append(w)
+                    r["cy"] = sum((x["y0"] + x["y1"]) / 2 for x in r["ws"]) / len(r["ws"])
+                    break
+            else:
+                rows.append({"cy": cy, "ws": [w]})
+        segs = []
+        for r in rows:
+            ws = sorted(r["ws"], key=lambda w: w["x0"])
+            h = sorted(w["y1"] - w["y0"] for w in ws)[len(ws) // 2]
+            cur = [ws[0]]
+            for w in ws[1:]:
+                if w["x0"] - cur[-1]["x1"] > max(h * 1.6, 12):
+                    segs.append((None, cur))
+                    cur = [w]
+                else:
+                    cur.append(w)
+            segs.append((None, cur))
+        units = []
+        for key, ws in segs:
+            text = " ".join(w["text"] for w in ws)
+            letters = len(re.findall(r"[A-Za-zÀ-ÿ]", text))
+            if letters < 3 or sum(w["conf"] for w in ws) / len(ws) < 65:
+                continue  # Zahlen, Kürzel, unsichere Stellen: Bild bleibt unverändert
+            ys0 = sorted(w["y0"] for w in ws)
+            ys1 = sorted(w["y1"] for w in ws)
+            box = [min(w["x0"] for w in ws), ys0[len(ys0) // 2], max(w["x1"] for w in ws), ys1[len(ys1) // 2]]
+            # Höhe: höchstes Wort der Zeile (Ober- bis Unterlänge) – nicht die Gesamtbox, die bei schiefen Fotos wächst
+            hs = sorted(_ink_height(clean, w) for w in ws)
+            units.append({"key": key, "box": box, "text": text, "h": hs[-1] if len(hs) < 3 else hs[-2], "n": len(ws)})
+        units.sort(key=lambda u: (u["box"][1], u["box"][0]))
+        # 3) Fließtext: Zeile läuft bis (fast) zum rechten Rand → mit der nächsten Zeile verbinden
+        right = max(u["box"][2] for u in units) if units else 0
+        merged = []
+        for u in units:
+            if merged:
+                m = merged[-1]
+                last = m["lines"][-1]
+                same_col = abs(u["box"][0] - m["lines"][0][0]) < u["h"] * 1.2
+                close = 0 <= u["box"][1] - last[3] < u["h"] * 0.9
+                full = last[2] > right - u["h"] * 3
+                if same_col and close and full and abs(u["h"] - m["h"]) < m["h"] * 0.3:
+                    m["lines"].append(u["box"])
+                    m["hs"].append(u["h"])
+                    m["text"] += " " + u["text"]
+                    continue
+            merged.append({"key": u["key"], "lines": [u["box"]], "text": u["text"], "h": u["h"], "hs": [u["h"]]})
+        page_mid = pix.width / 2
+        from PIL import Image
+        outdir = os.path.dirname(os.path.abspath(out_path))
+        for ui, m in enumerate(merged):
+            x0 = min(b[0] for b in m["lines"]); y0 = min(b[1] for b in m["lines"])
+            x1 = max(b[2] for b in m["lines"]); y1 = max(b[3] for b in m["lines"])
+            patch = gray[max(0, y0):y1, max(0, x0):x1]
+            rgbp = img[max(0, y0):y1, max(0, x0):x1].reshape(-1, 3)
+            if patch.size == 0:
+                continue
+            light = rgbp[patch.reshape(-1) >= np.percentile(patch, 70)]
+            dark = rgbp[patch.reshape(-1) <= np.percentile(patch, 8)]
+            paper = (light.mean(axis=0) / 255).tolist() if len(light) else [1, 1, 1]
+            ink = dark.mean(axis=0) if len(dark) else np.array([20, 20, 20])
+            ink = np.clip(ink * 0.85, 0, 255)  # Kanten sind heller als der Strich selbst
+            density = float((patch < 128).mean())
+            # Strichstärke: mittlere Länge waagerechter Tintenläufe im Verhältnis zur Zeilenhöhe → fett?
+            cb = clean[max(0, y0):y1, max(0, x0):x1] < 128
+            runs = []
+            for row in cb[:: max(1, cb.shape[0] // 12)]:
+                d = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+                st, en = np.where(d == 1)[0], np.where(d == -1)[0]
+                runs.extend((en - st).tolist())
+            stroke = (sorted(runs)[len(runs) // 2] / max(1, sorted(m["hs"])[len(m["hs"]) // 2])) if runs else 0
+            # Abdeckung: Ausschnitt des Fotos, in dem NUR die Schriftpixel (ohne Linien) mit Papierfarbe übermalt sind
+            pad = 3
+            px0, py0, px1, py1 = max(0, x0 - pad), max(0, y0 - pad), min(pix.width, x1 + pad), min(pix.height, y1 + pad)
+            # Patch etwas höher als die Zeile: Ober-/Unterlängen ragen über die Median-Box hinaus
+            ext = int((y1 - y0) * 0.22)
+            py0, py1 = max(0, y0 - ext), min(pix.height, y1 + ext)
+            crop = img[py0:py1, px0:px1].copy()
+            paper_l = float(np.mean(paper)) * 255
+            txt = clean[py0:py1, px0:px1] < paper_l - 28
+            dil = txt.copy()
+            for _ in range(3):  # Kantenpixel (Kantenglättung) mitnehmen
+                d2 = dil.copy()
+                d2[1:] |= dil[:-1]
+                d2[:-1] |= dil[1:]
+                d2[:, 1:] |= dil[:, :-1]
+                d2[:, :-1] |= dil[:, 1:]
+                dil = d2
+            # Linien schützen: Pixelzeilen/-spalten, die fast durchgehend dunkel sind, sind Tabellenrahmen (auch schief)
+            darkp = clean[py0:py1, px0:px1] < paper_l - 28
+            # Prüfung in einem breiteren Streifen: Linien laufen weit über den Text hinaus, Schrift nicht
+            W = max(200, (px1 - px0) // 2)
+            wide = gray[py0:py1, max(0, px0 - W):min(pix.width, px1 + W)] < paper_l - 28
+            rows_line = wide.mean(axis=1) > 0.6
+            for i in np.where(rows_line)[0]:
+                dil[max(0, i - 1):i + 2, :] = False
+            tall = gray[max(0, py0 - 150):min(pix.height, py1 + 150), px0:px1] < paper_l - 28
+            cols_line = tall.mean(axis=0) > 0.7
+            for j in np.where(cols_line)[0]:
+                dil[:, max(0, j - 1):j + 2] = False
+            # Pixel, die die Linienentfernung als Linie erkannt hat (im Original dunkel, im bereinigten Bild weiß), bleiben
+            rule = (gray[py0:py1, px0:px1] < paper_l - 28) & (clean[py0:py1, px0:px1] >= 250)
+            rule2 = rule.copy()
+            rule2[1:] |= rule[:-1]
+            rule2[:-1] |= rule[1:]
+            dil &= ~rule2
+            # nicht in fremde Zeilen hineinradieren
+            for other in merged:
+                if other is m:
+                    continue
+                for ob in other["lines"]:
+                    ox0, oy0, ox1, oy1 = ob[0] - px0, ob[1] - py0, ob[2] - px0, ob[3] - py0
+                    if ox1 > 0 and oy1 > 0 and ox0 < dil.shape[1] and oy0 < dil.shape[0]:
+                        dil[max(0, oy0):max(0, oy1), max(0, ox0):max(0, ox1)] = False
+            crop[dil] = (np.array(paper) * 255).astype(np.uint8)
+            patch_name = f"scanpatch_{pno}_{ui}.png"
+            Image.fromarray(crop).save(os.path.join(outdir, patch_name))
+            size = sorted(m["hs"])[len(m["hs"]) // 2] * k * 0.95
+            align = "left"
+            if len(m["lines"]) == 1 and abs((x0 + x1) / 2 - page_mid) < m["h"] * 1.5 and x0 > pix.width * 0.12:
+                align = "center"
+            blocks.append({
+                "page": pno, "bbox": [round(x0 * k, 2), round(y0 * k, 2), round(x1 * k, 2), round(y1 * k, 2)],
+                "text": m["text"], "markup": html.escape(m["text"], quote=False), "size": round(size, 1),
+                "color": "#%02x%02x%02x" % tuple(int(c) for c in ink), "font": "Helvetica", "bold": False, "italic": False,
+                "underline": False, "strike": False, "serif": False, "mono": False, "align": align, "single": len(m["lines"]) == 1,
+                "decos": [], "palette": {}, "scanned": True, "paper": paper, "density": density, "stroke": round(stroke, 3), "room": round(m["h"] * k * 0.2, 2),
+                "patch": patch_name, "patch_bbox": [round(px0 * k, 2), round(py0 * k, 2), round(px1 * k, 2), round(py1 * k, 2)],
+            })
+        # „fett“: deutlich mehr Tinte pro Fläche als der Durchschnitt der Seite
+        page_units = [b for b in blocks if b["page"] == pno]
+        # Fließtext und Tabellen haben in echten Dokumenten eine einheitliche Größe: nahe am Median → Median
+        if page_units:
+            body = sorted(b["size"] for b in page_units)[len(page_units) // 2]
+            for b in page_units:
+                if body * 0.6 <= b["size"] <= body * 1.45:
+                    b["size"] = round(body, 1)
+        if page_units:
+            med = sorted(b["density"] for b in page_units)[len(page_units) // 2]
+            for b in page_units:
+                b["bold"] = b["stroke"] > 0.145
+            for sz in set(b["size"] for b in page_units):
+                grp = [b for b in page_units if b["size"] == sz]
+                if len(grp) >= 4:
+                    maj = sum(b["bold"] for b in grp) * 2 > len(grp)
+                    for b in grp:
+                        b["bold"] = maj
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump({"blocks": blocks, "pageCount": doc.page_count, "maxPages": MAX_TRANSLATE_PAGES}, fh, ensure_ascii=False)
+
+
 # ---------------------------------------------------------------------------- Schriften für die Übersetzung
 def _fc_match(pattern):
     try:
@@ -535,6 +825,11 @@ def cmd_apply(in_path, blocks_path, out_path):
     with open(blocks_path, encoding="utf-8") as fh:
         blocks = json.load(fh)["blocks"]
     by_page = {}
+    norm = lambda t: re.sub(r"[\W_]+", "", re.sub(r"<[^>]*>", "", html.unescape(t or ""))).lower()
+    for b in blocks:
+        # Übersetzung gleich Original (Namen, Zahlen, Stempeltext)? Dann bleibt die Stelle unangetastet.
+        if b.get("translation") and norm(b["translation"]) == norm(b.get("text")):
+            b["translation"] = ""
     for b in blocks:
         if b.get("translation"):
             by_page.setdefault(b["page"], []).append(b)
@@ -551,11 +846,22 @@ def cmd_apply(in_path, blocks_path, out_path):
         #    Bei Scans steht der Text im Bild: die Stelle wird mit der Papierfarbe rundherum abgedeckt.
         pix = page.get_pixmap(dpi=50) if any(b.get("scanned") for b in items) else None
         for b in items:
+            if b.get("patch"):
+                continue  # Scan: wird unten mit dem Patch-Bild abgedeckt
             fill = False
-            if b.get("scanned") and pix:
+            if b.get("scanned") and b.get("paper"):
+                fill = tuple(b["paper"])
+            elif b.get("scanned") and pix:
                 fill = _paper_color(pix, page, pymupdf.Rect(b["bbox"]))
-            page.add_redact_annot(pymupdf.Rect(b["bbox"]) + ((-0.8, -0.8, 0.8, 0.8) if fill else (0, 0, 0, 0)), fill=fill, cross_out=False)
-        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+            pad = b["size"] * 0.12 if fill else 0
+            page.add_redact_annot(pymupdf.Rect(b["bbox"]) + (-pad, -pad, pad, pad), fill=fill, cross_out=False)
+        if any(not b.get("patch") for b in items):
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+        for b in items:
+            if b.get("patch"):
+                pp = os.path.join(os.path.dirname(os.path.abspath(blocks_path)), b["patch"])
+                if os.path.exists(pp):
+                    page.insert_image(pymupdf.Rect(b["patch_bbox"]), filename=pp)
         # 2) Unter-/Durchstreichungen entfernen – sie werden mit dem neuen Text neu gezeichnet
         decos = [r for b in items for r in b.get("decos", [])]
         if decos:
@@ -652,6 +958,8 @@ def main():
         cmd_text(*sys.argv[2:4])
     elif cmd == "blocks":
         cmd_blocks(*sys.argv[2:5])
+    elif cmd == "scanblocks":
+        cmd_scanblocks(*sys.argv[2:5])
     elif cmd == "apply":
         cmd_apply(*sys.argv[2:5])
     elif cmd == "report":

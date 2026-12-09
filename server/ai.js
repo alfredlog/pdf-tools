@@ -455,10 +455,9 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       // Gescannt (z. B. ein Zeugnis vom Scanner oder Handy)? Dann zuerst Texterkennung; die Übersetzung wird
       // später über die Textstellen im Bild gesetzt.
       if (data.blocks.reduce((n, b) => n + b.text.length, 0) < 40) {
-        const ocrPdf = path.join(req.jobDir, "ocr.pdf");
         try {
-          await run(PYTHON, [moreScript, "ocr", file.path, ocrPdf, "deu+eng+fra"]);
-          data = await pythonJson(["blocks", ocrPdf, blocksFile, "scanned"], blocksFile);
+          // eigene Scan-Erkennung: Tabellenlinien entfernen, Tesseract Wort für Wort, nur sichere Stellen
+          data = await pythonJson(["scanblocks", file.path, blocksFile, "deu+eng+fra"], blocksFile);
         } catch {
           /* Texterkennung nicht möglich – Meldung unten */
         }
