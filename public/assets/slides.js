@@ -4,6 +4,12 @@
   "use strict";
   const root = document.querySelector("[data-slides]");
   if (!root) return;
+  // Übersetzung (window.PL_T kommt aus der Seite, auf Deutsch leer)
+  const tr = (text, vars) => {
+    const d = window.PL_T || {};
+    const out = d[text] != null ? d[text] : text;
+    return vars ? out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m)) : out;
+  };
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
   const stages = { pick: $(".stage--pick"), busy: $(".stage--busy"), work: $(".stage--work") };
@@ -144,9 +150,9 @@
     const slide = $("[data-slide]");
     const width = Math.min($(".sl-stage").clientWidth, 900);
     renderSlide(slide, cur, width);
-    $("[data-counter]").textContent = `Folie ${cur + 1} von ${data.pages.length}`;
+    $("[data-counter]").textContent = tr("Folie {n} von {m}", { n: cur + 1, m: data.pages.length });
     $$(".sl-thumb").forEach((li, i) => li.classList.toggle("is-cur", i === cur));
-    $("[data-summary]").textContent = `${selected.size} von ${data.pages.length} Folien ausgewählt`;
+    $("[data-summary]").textContent = tr("{n} von {m} Folien ausgewählt", { n: selected.size, m: data.pages.length });
     $("[data-build]").disabled = selected.size === 0;
   }
 
@@ -156,8 +162,8 @@
     data.pages.forEach((p, i) => {
       const li = document.createElement("li");
       li.className = "sl-thumb";
-      li.innerHTML = `<button type="button" class="sl-thumb__show" aria-label="Folie ${i + 1} anzeigen"><img alt="" loading="lazy" src="/api/slides/${data.token}/${p.thumb}"><b>${i + 1}</b></button>
-        <label class="sl-thumb__pick"><input type="checkbox" ${selected.has(i) ? "checked" : ""}> übernehmen</label>`;
+      li.innerHTML = `<button type="button" class="sl-thumb__show" aria-label="${tr("Folie {n} anzeigen", { n: i + 1 })}"><img alt="" loading="lazy" src="/api/slides/${data.token}/${p.thumb}"><b>${i + 1}</b></button>
+        <label class="sl-thumb__pick"><input type="checkbox" ${selected.has(i) ? "checked" : ""}> ${tr("übernehmen")}</label>`;
       li.querySelector("button").addEventListener("click", () => {
         cur = i;
         render();
@@ -236,12 +242,12 @@
 
   // ------------------------------------------------------------------ Hochladen
   async function upload(file) {
-    if (!/\.pdf$/i.test(file.name)) return alert("Bitte wähle eine PDF-Datei.");
+    if (!/\.pdf$/i.test(file.name)) return alert(tr("Bitte wähle eine PDF-Datei."));
     show("busy");
     const bar = $("[data-progress]");
     const text = $("[data-busy-text]");
     bar.style.width = "0%";
-    text.textContent = "Wird hochgeladen …";
+    text.textContent = tr("Wird hochgeladen …");
     const fd = new FormData();
     fd.append("file", file);
     try {
@@ -254,10 +260,10 @@
         };
         xhr.upload.onload = () => {
           bar.style.width = "70%";
-          text.textContent = "Folien werden vorbereitet …";
+          text.textContent = tr("Folien werden vorbereitet …");
         };
-        xhr.onload = () => (xhr.status < 300 ? resolve(xhr.response) : reject(new Error((xhr.response && xhr.response.error) || "Die Datei konnte nicht verarbeitet werden.")));
-        xhr.onerror = () => reject(new Error("Keine Verbindung zum Server."));
+        xhr.onload = () => (xhr.status < 300 ? resolve(xhr.response) : reject(new Error((xhr.response && xhr.response.error) || tr("Die Datei konnte nicht verarbeitet werden."))));
+        xhr.onerror = () => reject(new Error(tr("Keine Verbindung zum Server.")));
         xhr.send(fd);
       });
       bar.style.width = "100%";
@@ -303,7 +309,7 @@
     const btn = $("[data-build]");
     btn.disabled = true;
     const label = btn.textContent;
-    btn.textContent = "Wird erstellt …";
+    btn.textContent = tr("Wird erstellt …");
     showError("");
     try {
       const res = await fetch(`/api/slides/${data.token}/build`, {
@@ -313,7 +319,7 @@
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Die Präsentation konnte nicht erstellt werden.");
+        throw new Error(j.error || tr("Die Präsentation konnte nicht erstellt werden."));
       }
       const blob = await res.blob();
       const a = document.createElement("a");

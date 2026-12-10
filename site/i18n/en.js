@@ -1,6 +1,7 @@
 // English: interface texts. Key = German original, value = translation. {name} placeholders stay.
 module.exports = {
   ui: {
+    ...require("./en-slides").ui,
     ...require("./en-hub"),
     ...require("./en-cvui"),
     ...require("./en-form").ui,
@@ -108,10 +109,11 @@ module.exports = {
     erechnung: { name: "E-invoicing", short: "E-invoice" },
     briefe: { name: "Letters & templates", short: "Letters" },
   },
-  tools: { ...require("./en-tools"), ...require("./en-cvtools"), "pdf-formular-ausfuellen": require("./en-form").tool, "e-rechnung-erstellen": require("./en-invoice").tool, musterbrief: require("./en-letter").tool, ...require("./en-extra").tools },
-  articles: { ...require("./en-articles"), "pdf-formular-ausfuellen": require("./en-form").article, "e-rechnung-erstellen": require("./en-invoice").article, musterbrief: require("./en-letter").article, ...require("./en-extra").articles },
+  tools: { ...require("./en-tools"), ...require("./en-cvtools"), "pdf-formular-ausfuellen": require("./en-form").tool, "e-rechnung-erstellen": require("./en-invoice").tool, musterbrief: require("./en-letter").tool, ...require("./en-extra").tools, "pdf-to-powerpoint": require("./en-slides").tool },
+  articles: { ...require("./en-articles"), "pdf-formular-ausfuellen": require("./en-form").article, "e-rechnung-erstellen": require("./en-invoice").article, musterbrief: require("./en-letter").article, ...require("./en-extra").articles, "pdf-to-powerpoint": require("./en-slides").article },
   landings: require("./en-landings"),
   js: {
+    ...require("./en-slides").js,
     ...require("./en-cvjs"),
     ...require("./en-form").js,
     ...require("./en-invoice").js,

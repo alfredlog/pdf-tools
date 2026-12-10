@@ -17,7 +17,7 @@ const LANGS = ["de", "en", "fr"];
 const LANG_NAMES = { de: "Deutsch", en: "English", fr: "Français" };
 const LOCALES = { de: "de_DE", en: "en_US", fr: "fr_FR" };
 // Werkzeuge mit eigener, großer Oberfläche werden in einer späteren Phase übersetzt; bis dahin verlinken /en/ und /fr/ auf die deutsche Seite
-const NOT_YET = new Set(["editor", "slides"]);
+const NOT_YET = new Set(["editor"]);
 let LANG = "de";
 const MISSING = new Set();
 function T(text, vars) {
@@ -1370,10 +1370,10 @@ function invoiceWorkspace(t) {
 function slidesWorkspace(t) {
   const c = catById[t.cat].color;
   const presets = [
-    ["orig", "Original", "#ffffff", "#002776"],
-    ["modern", "Modern", "#f8fafc", "#4f46e5"],
-    ["dark", "Dunkel", "#0f172a", "#f59e0b"],
-    ["soft", "Sanft", "#fdf6ec", "#b45309"],
+    ["orig", T("Original"), "#ffffff", "#002776"],
+    ["modern", T("Modern"), "#f8fafc", "#4f46e5"],
+    ["dark", T("Dunkel"), "#0f172a", "#f59e0b"],
+    ["soft", T("Sanft"), "#fdf6ec", "#b45309"],
   ];
   const fonts = ["Calibri", "Arial", "Helvetica", "Verdana", "Georgia", "Times New Roman"];
   return `<section class="tool tool--${c}" data-slides aria-label="${esc(t.name)}">
@@ -1381,34 +1381,34 @@ function slidesWorkspace(t) {
       <div class="drop" data-drop>
         ${toolIcon(t, 56)}
         <label class="btn btn--primary btn--lg drop__btn">
-          ${ICON.upload}<span>Datei auswählen</span>
+          ${ICON.upload}<span>${T("Datei auswählen")}</span>
           <input type="file" class="visually-hidden" accept=".pdf,application/pdf">
         </label>
-        <p class="drop__or">oder Datei hierher ziehen</p>
-        <p class="drop__hint">PDF-Datei, bis zu 500 MB und 80 Seiten</p>
+        <p class="drop__or">${T("oder Datei hierher ziehen")}</p>
+        <p class="drop__hint">${T("PDF-Datei, bis zu 500 MB und 80 Seiten")}</p>
       </div>
-      <p class="privacy">${ICON.shield}<span><strong>Sicher:</strong> Verschlüsselte Übertragung, die Dateien werden spätestens nach 30 Minuten gelöscht.</span></p>
+      <p class="privacy">${ICON.shield}<span>${T("<strong>Sicher:</strong> Verschlüsselte Übertragung, die Dateien werden spätestens nach 30 Minuten gelöscht.")}</span></p>
     </div>
 
     <div class="stage stage--busy" hidden aria-live="polite">
       <div class="busy">
         <div class="busy__bar"><span data-progress></span></div>
-        <p data-busy-text>Folien werden vorbereitet …</p>
+        <p data-busy-text>${T("Folien werden vorbereitet …")}</p>
       </div>
     </div>
 
     <div class="stage stage--work" hidden>
       <div class="work">
         <div class="work__main">
-          <p class="work__help">So sieht deine Präsentation aus. Texte bleiben in PowerPoint und Keynote bearbeitbar, Formeln und Bilder stehen an ihrem Platz.</p>
+          <p class="work__help">${T("So sieht deine Präsentation aus. Texte bleiben in PowerPoint und Keynote bearbeitbar, Formeln und Bilder stehen an ihrem Platz.")}</p>
           <div class="sl-stage"><div class="sl-slide" data-slide></div></div>
           <div class="sl-nav">
-            <button type="button" class="btn btn--ghost btn--sm" data-prev aria-label="Vorherige Folie">‹</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-prev aria-label="${T("Vorherige Folie")}">‹</button>
             <span data-counter></span>
-            <button type="button" class="btn btn--ghost btn--sm" data-next aria-label="Nächste Folie">›</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-next aria-label="${T("Nächste Folie")}">›</button>
             <span class="sl-nav__sel">
-              <button type="button" class="btn btn--link" data-all>Alle</button>
-              <button type="button" class="btn btn--link" data-none>Keine</button>
+              <button type="button" class="btn btn--link" data-all>${T("Alle")}</button>
+              <button type="button" class="btn btn--link" data-none>${T("Keine")}</button>
             </span>
           </div>
           <ol class="sl-thumbs" data-thumbs></ol>
@@ -1416,7 +1416,7 @@ function slidesWorkspace(t) {
         <aside class="work__side">
           <p class="work__summary" data-summary></p>
           <fieldset class="sl-presets">
-            <legend>Design</legend>
+            <legend>${T("Design")}</legend>
             ${presets
               .map(
                 ([id, label, bg, ac], i) =>
@@ -1425,28 +1425,28 @@ function slidesWorkspace(t) {
               .join("")}
           </fieldset>
           <div class="sl-row">
-            <div class="field"><label for="sl-bg">Hintergrund</label><input type="color" id="sl-bg" data-opt="bg" value="#ffffff"></div>
-            <div class="field"><label for="sl-accent">Akzentfarbe</label><input type="color" id="sl-accent" data-opt="accent" value="#002776"></div>
+            <div class="field"><label for="sl-bg">${T("Hintergrund")}</label><input type="color" id="sl-bg" data-opt="bg" value="#ffffff"></div>
+            <div class="field"><label for="sl-accent">${T("Akzentfarbe")}</label><input type="color" id="sl-accent" data-opt="accent" value="#002776"></div>
           </div>
           <div class="field">
-            <label for="sl-font">Schrift</label>
+            <label for="sl-font">${T("Schrift")}</label>
             <select id="sl-font" data-opt="font">
-              <option value="orig">Wie im Original</option>
+              <option value="orig">${T("Wie im Original")}</option>
               ${fonts.map((f) => `<option>${f}</option>`).join("")}
             </select>
           </div>
           <div class="field">
-            <label for="sl-format">Folienformat</label>
+            <label for="sl-format">${T("Folienformat")}</label>
             <select id="sl-format" data-opt="format">
-              <option value="orig">Wie die PDF</option>
+              <option value="orig">${T("Wie die PDF")}</option>
               <option value="4:3">4:3</option>
-              <option value="16:9">16:9 (Breitbild)</option>
+              <option value="16:9">${T("16:9 (Breitbild)")}</option>
             </select>
           </div>
-          <label class="check"><input type="checkbox" data-opt="hideRepeat"> Kopf- und Fußzeile entfernen</label>
+          <label class="check"><input type="checkbox" data-opt="hideRepeat"> ${T("Kopf- und Fußzeile entfernen")}</label>
           <p class="form-error" data-error role="alert" hidden></p>
-          <button type="button" class="btn btn--primary btn--lg btn--block" data-build>PowerPoint herunterladen</button>
-          <button type="button" class="btn btn--link" data-reset>Andere Datei wählen</button>
+          <button type="button" class="btn btn--primary btn--lg btn--block" data-build>${T("PowerPoint herunterladen")}</button>
+          <button type="button" class="btn btn--link" data-reset>${T("Andere Datei wählen")}</button>
         </aside>
       </div>
     </div>
