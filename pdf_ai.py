@@ -1333,6 +1333,13 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
             grow = int((y1 - y0) * 0.6)
             gy0, gy1 = max(0, y0 - grow), min(pix.height, y1 + grow)
             inkg = clean[gy0:gy1, px0:px1] < paper_l - 28
+            # schwarze/graue Druckschrift über einem farbigen Stempel: nur die neutrale Tinte radieren, sonst
+            # entsteht ein weißes Loch im Stempelring
+            sub_rgb = img[gy0:gy1, px0:px1].astype(np.int16)
+            chroma = sub_rgb.max(axis=2) - sub_rgb.min(axis=2)
+            core = chroma[(clean[gy0:gy1, px0:px1] < paper_l - 90)]
+            if core.size > 20 and np.median(core) < 25:
+                inkg &= chroma < 45
             # nicht über eine Tabellenlinie hinweg in die Nachbarzeile wachsen (die könnte unerkannt sein)
             Wg = max(200, (px1 - px0) // 2)
             barrier = (gray[gy0:gy1, max(0, px0 - Wg):min(pix.width, px1 + Wg)] < paper_l - 28).mean(axis=1) > 0.5
@@ -1368,7 +1375,7 @@ def cmd_scanblocks(in_path, out_path, langs="deu+eng+fra"):
                 py0, py1 = gy0 + rows_any.min(), gy0 + rows_any.max() + 1
             txt = reach_m[py0 - gy0:py1 - gy0]
             dil = txt.copy()
-            for _ in range(3):  # Kantenpixel (Kantenglättung) mitnehmen
+            for _ in range(max(3, int((y1 - y0) * 0.08))):  # Kantenpixel (Kantenglättung) mitnehmen
                 d2 = dil.copy()
                 d2[1:] |= dil[:-1]
                 d2[:-1] |= dil[1:]
@@ -1739,7 +1746,7 @@ def cmd_scanrefine(blocks_path, review_path):
             m_ = sub.mean(axis=2) < 125
             # leicht verbreitern (Kantenpixel der Buchstaben)
             m2 = m_.copy()
-            for _ in range(3):
+            for _ in range(max(3, int((y1 - y0) * 0.08))):  # Kantenbreite wächst mit der Schriftgröße
                 t_ = m2.copy()
                 t_[1:] |= m2[:-1]; t_[:-1] |= m2[1:]; t_[:, 1:] |= m2[:, :-1]; t_[:, :-1] |= m2[:, 1:]
                 m2 = t_
@@ -1806,6 +1813,14 @@ def cmd_scanrefine(blocks_path, review_path):
             while j_ >= i_ and not ok[j_]:
                 gained_right += len(tt[j_]) + 1
                 j_ -= 1
+        # ergänzte Zeichen ohne Buchstaben/Ziffern am Zeilenende („70,2 %“, „…, 2026.“): zählen auch, sonst
+        # bleibt das Original-„%“ stehen und erscheint neben dem übersetzten doppelt
+        if b.get("single", True) and b.get("words"):
+            ocr_raw = " ".join(w[0] for w in b["words"]).strip()
+            m_end = re.search(r"[%€$£°§#*+]+\s*$", t.strip())
+            if m_end and not re.search(re.escape(m_end.group(0).strip()) + r"\s*$", ocr_raw):
+                gained_right = max(gained_right, len(m_end.group(0).strip()) + 1)
+                b["_gained"] = True
         if b.get("single", True) and (gained_left or gained_right or len(_norm_tok(t)) >= len(_norm_tok(b["text"])) + 3):
             # die KI hat Wörter ergänzt, die die Erkennung nicht hatte: die Tinte dieser Zeile links/rechts
             # verfolgen, damit sie mit radiert und nicht doppelt sichtbar wird
@@ -1847,7 +1862,11 @@ def cmd_scanrefine(blocks_path, review_path):
             if ne[0] < eb[0] - 1 or ne[2] > eb[2] + 1:
                 # nicht in fremde Zeilen/Grafik laufen lassen
                 if True:  # Weite ist durch die ergänzten Zeichen begrenzt
-                    dark_wipe(info, ne)
+                    # auf freiem Papier ganz radieren (auch die hellgrauen Kantenpixel – sonst bleibt bei großer,
+                    # fetter Schrift ein „Geisterwort“); nur über Logo/Stempel die schonende Variante
+                    on_gfx = any(g_[0] < ne[2] and g_[2] > ne[0] and g_[1] < ne[3] and g_[3] > ne[1]
+                                 for g_ in info.get("graphics", []))
+                    (dark_wipe if on_gfx else wipe)(info, ne)
                     b["ebox"] = ne
                     b["bbox"] = [min(b["bbox"][0], ne[0]), b["bbox"][1], max(b["bbox"][2], ne[2]), b["bbox"][3]]
         if b.get("graphic") and role != "name":
@@ -2749,7 +2768,7 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
                 # in Tabellenzellen mittig zwischen den Linien, sonst auf der Grundlinie des Originals
                 info_a = allpages.get(str(b["page"]))
                 hl_a = _straight_lines(info_a)[0] if info_a else []
-                rect.y0 = _scan_line_y0(b, b["size"], hl_a)
+                rect.y0 = _scan_line_y0(b, b["size"], hl_a, items + page_blocks)
                 rect.y1 = rect.y0 + b["size"] * 1.3
             # einzelne Zeilen (Überschrift, Tabellenzelle): erst seitlich Platz nutzen, passend zur Ausrichtung
             left, right = b.get("side", [0, 0])
