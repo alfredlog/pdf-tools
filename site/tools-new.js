@@ -402,6 +402,55 @@ module.exports = [
     related: ["ppt-to-pdf", "pdf-to-docx", "pdf-to-excel", "pdf-to-jpg"],
   },
 
+  // ------------------------------------------------------------------ PDF AUTOMATISIEREN (Abläufe)
+  {
+    slug: "pdf-automatisieren",
+    name: "PDF automatisieren",
+    short: "Mehrere Schritte auf einmal: zusammenfügen, verkleinern, OCR, Passwort – mit einem Klick.",
+    cat: "organize",
+    isNew: true,
+    badge: "Neu",
+    glyph: "flow",
+    title: "PDF automatisieren – mehrere PDF-Werkzeuge in einem Ablauf | PDF Libre",
+    description:
+      "PDF-Abläufe mit einem Klick: zusammenfügen, komprimieren, auf Zielgröße bringen, Text erkennen, Seitenzahlen, PDF/A, Passwort. Fertige Abläufe oder eigene speichern – kostenlos.",
+    h1: "PDF automatisieren",
+    lead: "Einmal hochladen, alle Schritte laufen nacheinander – zum Beispiel zusammenfügen, unter 2 MB bringen und mit Passwort schützen.",
+    ui: {
+      mode: "workflow",
+      endpoint: "/api/merge",
+      input: PDF,
+      action: "Ablauf starten",
+    },
+    steps: [
+      ["Ablauf wählen", "Nimm einen fertigen Ablauf wie „Fertig für E-Mail“ oder „Scans archivieren“ – oder stelle die Schritte selbst zusammen."],
+      ["Dateien wählen", "Wähle eine oder mehrere PDF-Dateien. Mehrere Dateien werden im ersten Schritt zu einer PDF zusammengefügt."],
+      ["Starten und herunterladen", "Alle Schritte laufen automatisch nacheinander. Am Ende lädst du eine einzige fertige Datei herunter."],
+    ],
+    article: [
+      {
+        h: "Immer dieselben Schritte? Einmal festlegen, dann ein Klick",
+        p: [
+          "Bewerbungsunterlagen zusammenfügen und unter 5 MB bringen, Rechnungen des Monats sammeln und archivieren, Scans durchsuchbar machen und als PDF/A speichern: Viele erledigen jede Woche dieselben Handgriffe mit mehreren Werkzeugen. Mit einem Ablauf lädst du die Dateien nur einmal hoch – alle Schritte laufen nacheinander, am Ende steht eine fertige Datei.",
+        ],
+      },
+      {
+        h: "Zielgröße statt Rätselraten",
+        p: [
+          "Upload-Portale von Behörden, Hochschulen und Arbeitgebern erlauben oft nur 2 oder 5 MB. Der Schritt „Auf Zielgröße bringen“ verkleinert zuerst schonend und nur wenn nötig stärker – so bleibt die Qualität so hoch wie möglich.",
+          "Eigene Abläufe kannst du speichern. Sie bleiben in deinem Browser, nicht auf unserem Server.",
+        ],
+      },
+    ],
+    faq: [
+      ["Welche Schritte gibt es?", "Zusammenfügen, Komprimieren, Auf Zielgröße bringen, Text erkennen (OCR), Seitenzahlen, Wasserzeichen, PDF/A, Passwortschutz und die Umwandlung in Word."],
+      ["Muss ich die Datei nach jedem Schritt herunterladen?", "Nein. Die Datei wird von Schritt zu Schritt weitergereicht. Du lädst nur das Endergebnis herunter."],
+      ["Wo werden meine Abläufe gespeichert?", "Nur in deinem Browser auf diesem Gerät. Hochgeladene Dateien werden spätestens nach 30 Minuten gelöscht."],
+      ["Kostet das etwas?", "Nein. Die Schritte nutzen dieselben kostenlosen Werkzeuge wie die einzelnen Seiten."],
+    ],
+    related: ["merge", "compress", "ocr", "protect"],
+  },
+
   // ------------------------------------------------------------------ KI: ZUSAMMENFASSEN
   {
     slug: "summarize",

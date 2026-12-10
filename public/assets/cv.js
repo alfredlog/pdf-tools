@@ -36,7 +36,8 @@
     v: 1,
     template: "modern",
     accent: "#1f4fa3",
-    lang: "de",
+    // Überschriften-Sprache: Sprache der Seite (englische Seite → englischer CV), sonst Deutsch
+    lang: ["en", "fr"].includes(document.documentElement.lang.slice(0, 2)) ? document.documentElement.lang.slice(0, 2) : "de",
     photo: null,
     person: { name: "", headline: "", email: "", phone: "", location: "", links: "" },
     sections: [

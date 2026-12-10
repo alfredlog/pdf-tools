@@ -28,7 +28,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/fonts/bricolage-grotesque-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=6df519fe">
+  <link rel="stylesheet" href="/assets/style.css?v=f094c264">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Arbeitsvertrag übersetzen – PDF Libre","url":"https://pdf-libre.de/arbeitsvertrag-uebersetzen.html","description":"Deutschen Arbeitsvertrag ins Englische, Französische, Türkische, Ukrainische und weitere Sprachen übersetzen – mit Paragrafen und Layout. Verstehe Probezeit, Kündigungsfrist und Urlaub, bevor du unterschreibst. Kostenlos.","applicationCategory":"UtilitiesApplication","operatingSystem":"Alle (Webbrowser)","inLanguage":"de-DE","isAccessibleForFree":true,"offers":[{"@type":"Offer","name":"Pro monatlich","price":"4.99","priceCurrency":"EUR"},{"@type":"Offer","name":"Tagespass","price":"2.99","priceCurrency":"EUR"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"PDF Libre","item":"https://pdf-libre.de/"},{"@type":"ListItem","position":2,"name":"PDF übersetzen","item":"https://pdf-libre.de/translate.html"},{"@type":"ListItem","position":3,"name":"Arbeitsvertrag übersetzen","item":"https://pdf-libre.de/arbeitsvertrag-uebersetzen.html"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Werden meine Vertragsdaten gespeichert?","acceptedAnswer":{"@type":"Answer","text":"Nein. Die Datei wird nach dem Download gelöscht, der KI-Dienst speichert den Text nicht."}},{"@type":"Question","name":"Ist das kostenlos?","acceptedAnswer":{"@type":"Answer","text":"Ja, ohne Anmeldung."}}]}</script>
@@ -75,7 +75,7 @@
         </div>
         <div class="mega__col">
           <p class="mega__cat mega__cat--organize">Zusammenfügen &amp; Organisieren</p>
-          <ul><li><a href="/merge.html">PDF zusammenfügen</a></li><li><a href="/split.html">PDF teilen</a></li><li><a href="/organize.html">PDF organisieren</a></li><li><a href="/rotate.html">PDF drehen</a></li><li><a href="/remove-pages.html">Seiten entfernen</a></li><li><a href="/extract-pages.html">Seiten extrahieren</a></li></ul>
+          <ul><li><a href="/pdf-automatisieren.html">PDF automatisieren</a></li><li><a href="/merge.html">PDF zusammenfügen</a></li><li><a href="/split.html">PDF teilen</a></li><li><a href="/organize.html">PDF organisieren</a></li><li><a href="/rotate.html">PDF drehen</a></li><li><a href="/remove-pages.html">Seiten entfernen</a></li><li><a href="/extract-pages.html">Seiten extrahieren</a></li></ul>
         </div>
         <div class="mega__col">
           <p class="mega__cat mega__cat--optimize">Komprimieren</p>
@@ -120,7 +120,7 @@
 </div>
 
 <div class="wrap">
-  <section class="tool tool--ai" data-tool="arbeitsvertrag-uebersetzen" data-mode="server" data-endpoint="/api/ai/translate" data-accept=".pdf,application/pdf" data-kind="PDF" data-pro="true" data-live="true" aria-label="Arbeitsvertrag übersetzen">
+  <section class="tool tool--ai" data-tool="arbeitsvertrag-uebersetzen" data-mode="server" data-endpoint="/api/ai/translate" data-accept=".pdf,application/pdf" data-kind="PDF" data-pro="true" data-live="true" data-next="{&quot;compress&quot;:{&quot;name&quot;:&quot;PDF komprimieren&quot;,&quot;url&quot;:&quot;/compress.html&quot;},&quot;ocr&quot;:{&quot;name&quot;:&quot;PDF durchsuchbar machen (OCR)&quot;,&quot;url&quot;:&quot;/ocr.html&quot;},&quot;page-numbers&quot;:{&quot;name&quot;:&quot;Seitenzahlen einfügen&quot;,&quot;url&quot;:&quot;/page-numbers.html&quot;},&quot;protect&quot;:{&quot;name&quot;:&quot;PDF schützen&quot;,&quot;url&quot;:&quot;/protect.html&quot;},&quot;pdf-to-docx&quot;:{&quot;name&quot;:&quot;PDF in Word&quot;,&quot;url&quot;:&quot;/pdf-to-docx.html&quot;},&quot;split&quot;:{&quot;name&quot;:&quot;PDF teilen&quot;,&quot;url&quot;:&quot;/split.html&quot;},&quot;pdfa&quot;:{&quot;name&quot;:&quot;PDF in PDF/A umwandeln&quot;,&quot;url&quot;:&quot;/pdfa.html&quot;},&quot;pdf-automatisieren&quot;:{&quot;name&quot;:&quot;PDF automatisieren&quot;,&quot;url&quot;:&quot;/pdf-automatisieren.html&quot;}}" aria-label="Arbeitsvertrag übersetzen">
     <form class="tool__form" novalidate>
       <div class="stage stage--pick">
         <div class="drop" data-drop>
@@ -189,6 +189,7 @@
           <div class="done__preview" data-done-preview hidden></div>
           <a class="btn btn--primary btn--lg" data-download href="#">Herunterladen</a>
           <button type="button" class="btn btn--link" data-action="reset">Noch eine Datei bearbeiten</button>
+          <div class="next-suggest" data-next-suggest hidden aria-live="polite"></div>
           <div class="done__next">
             <p>Weiter mit:</p>
             <ul><li><a href="/translate.html">PDF übersetzen</a></li><li><a href="/mietvertrag-uebersetzen.html">Mietvertrag übersetzen</a></li><li><a href="/summarize.html">PDF zusammenfassen</a></li><li><a href="/arbeitsvertrag-kuendigen.html">Arbeitsvertrag kündigen</a></li></ul>
@@ -295,7 +296,7 @@
     <div class="site-footer__grid">
       <div class="site-footer__about">
         <a href="/" class="brand brand--footer"><svg class="brand__mark" viewBox="0 0 32 36" aria-hidden="true"><path d="M3 2h17l9 9v22a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" fill="currentColor"/><path d="M20 2v8a1 1 0 0 0 1 1h8Z" fill="#fff" opacity=".45"/><path d="M9 25V14h4.5a3.5 3.5 0 0 1 0 7H9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>PDF Libre</span></a>
-        <p>37 kostenlose PDF-Werkzeuge ohne Anmeldung, dazu PDF Libre Pro mit PDF-Editor und KI-Werkzeugen. Hochgeladene Dateien werden nach der Verarbeitung gelöscht.</p>
+        <p>38 kostenlose PDF-Werkzeuge ohne Anmeldung, dazu PDF Libre Pro mit PDF-Editor und KI-Werkzeugen. Hochgeladene Dateien werden nach der Verarbeitung gelöscht.</p>
       </div>
       <div>
         <p class="site-footer__head">Bewerbung &amp; Lebenslauf</p>
@@ -303,7 +304,7 @@
       </div>
       <div>
         <p class="site-footer__head">Zusammenfügen &amp; Organisieren</p>
-        <ul><li><a href="/merge.html">PDF zusammenfügen</a></li><li><a href="/split.html">PDF teilen</a></li><li><a href="/organize.html">PDF organisieren</a></li><li><a href="/rotate.html">PDF drehen</a></li><li><a href="/remove-pages.html">Seiten entfernen</a></li><li><a href="/extract-pages.html">Seiten extrahieren</a></li></ul>
+        <ul><li><a href="/pdf-automatisieren.html">PDF automatisieren</a></li><li><a href="/merge.html">PDF zusammenfügen</a></li><li><a href="/split.html">PDF teilen</a></li><li><a href="/organize.html">PDF organisieren</a></li><li><a href="/rotate.html">PDF drehen</a></li><li><a href="/remove-pages.html">Seiten entfernen</a></li><li><a href="/extract-pages.html">Seiten extrahieren</a></li></ul>
       </div>
       <div>
         <p class="site-footer__head">Komprimieren</p>
@@ -367,7 +368,7 @@
     <button type="button" class="btn btn--ghost" data-consent="granted">Akzeptieren</button>
   </div>
 </div>
-<script src="/assets/site.js?v=6df519fe" defer></script>
-<script src="/assets/tool.js?v=6df519fe" defer></script>
+<script src="/assets/site.js?v=f094c264" defer></script>
+<script src="/assets/tool.js?v=f094c264" defer></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 module.exports = {
   ui: {
     ...require("./fr-slides").ui,
+    ...require("./fr-workflow").ui,
     ...require("./fr-hub"),
     ...require("./fr-cvui"),
     ...require("./fr-form").ui,
@@ -109,11 +110,12 @@ module.exports = {
     erechnung: { name: "Facture électronique", short: "E-facture" },
     briefe: { name: "Lettres & modèles", short: "Lettres" },
   },
-  tools: { ...require("./fr-tools"), ...require("./fr-cvtools"), "pdf-formular-ausfuellen": require("./fr-form").tool, "e-rechnung-erstellen": require("./fr-invoice").tool, musterbrief: require("./fr-letter").tool, ...require("./fr-extra").tools, "pdf-to-powerpoint": require("./fr-slides").tool },
-  articles: { ...require("./fr-articles"), "pdf-formular-ausfuellen": require("./fr-form").article, "e-rechnung-erstellen": require("./fr-invoice").article, musterbrief: require("./fr-letter").article, ...require("./fr-extra").articles, "pdf-to-powerpoint": require("./fr-slides").article },
+  tools: { ...require("./fr-tools"), ...require("./fr-cvtools"), "pdf-formular-ausfuellen": require("./fr-form").tool, "e-rechnung-erstellen": require("./fr-invoice").tool, musterbrief: require("./fr-letter").tool, ...require("./fr-extra").tools, "pdf-to-powerpoint": require("./fr-slides").tool, "pdf-automatisieren": require("./fr-workflow").tool },
+  articles: { ...require("./fr-articles"), "pdf-formular-ausfuellen": require("./fr-form").article, "e-rechnung-erstellen": require("./fr-invoice").article, musterbrief: require("./fr-letter").article, ...require("./fr-extra").articles, "pdf-to-powerpoint": require("./fr-slides").article, "pdf-automatisieren": require("./fr-workflow").article },
   landings: require("./fr-landings"),
   js: {
     ...require("./fr-slides").js,
+    ...require("./fr-workflow").js,
     ...require("./fr-cvjs"),
     ...require("./fr-form").js,
     ...require("./fr-invoice").js,

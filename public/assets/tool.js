@@ -634,6 +634,123 @@
     show("done");
     $(".done__title").focus();
     if (!preview) a.click(); // Download direkt starten (bei einer Vorschau liest man zuerst)
+    suggestNext(blob, filename).catch(() => {});
+  }
+
+  // -------------------------------------------------------------------------
+  // „Als Nächstes“: nur wenn das Ergebnis einen konkreten Anlass bietet (große Datei, Scan ohne Text,
+  // viele Seiten, gerade zusammengefügt …) – nicht jedes Mal dieselben Links. Ein Klick reicht die Datei
+  // an das andere Werkzeug weiter (IndexedDB), ohne erneuten Upload durch die Person.
+  // -------------------------------------------------------------------------
+  const NEXT = (() => {
+    try {
+      return JSON.parse(cfg.next || "{}");
+    } catch {
+      return {};
+    }
+  })();
+
+  async function looksScanned(blob) {
+    // Bilder, aber keine Schrift in der PDF → gescannt/fotografiert. Bei komprimierten Objekt-Streams nicht sicher → nein.
+    if (blob.size > 40 * 1024 * 1024) return false;
+    const txt = new TextDecoder("latin1").decode(new Uint8Array(await blob.arrayBuffer()));
+    if (txt.includes("/ObjStm")) return false;
+    return /\/Subtype\s*\/Image/.test(txt) && !/\/Font\b/.test(txt);
+  }
+
+  function countPages(text) {
+    const m = text.match(/\/Type\s*\/Page(?!s)/g);
+    return m ? m.length : 0;
+  }
+
+  async function suggestNext(blob, filename) {
+    const box = $("[data-next-suggest]");
+    if (!box) return;
+    box.innerHTML = "";
+    box.hidden = true;
+    if (!/\.pdf$/i.test(filename)) return;
+    const tool = cfg.tool;
+    const list = [];
+    const add = (slug, text, btn) => NEXT[slug] && !list.some((x) => x.slug === slug) && list.push({ slug, text, btn });
+    const mb = blob.size / 1024 / 1024;
+    if (mb > 2.5 && !["compress", "merge-compress"].includes(tool)) {
+      add("compress", L("Die Datei ist {s} groß – für E-Mail und Upload-Portale (oft max. 2–5 MB) meist zu viel.", { s: formatSize(blob.size) }), L("Jetzt verkleinern"));
+    }
+    if (!["ocr", "translate", "summarize", "pdf-to-docx"].includes(tool) && (await looksScanned(blob))) {
+      add("ocr", L("Die PDF enthält nur Bilder, keinen Text – man kann darin nicht suchen und nichts kopieren."), L("Text erkennbar machen"));
+    }
+    let pages = 0;
+    if (blob.size < 40 * 1024 * 1024) pages = countPages(new TextDecoder("latin1").decode(new Uint8Array(await blob.arrayBuffer())));
+    if (tool === "merge" && pages >= 4) {
+      add("page-numbers", L("Aus {n} Seiten zusammengefügt – mit Seitenzahlen findet man sich leichter zurecht.", { n: pages }), L("Seitenzahlen einfügen"));
+    }
+    if (pages >= 40 && !["split", "merge"].includes(tool)) {
+      add("split", L("{n} Seiten – brauchst du nur einen Teil davon?", { n: pages }), L("PDF aufteilen"));
+    }
+    if (!list.length) return;
+    box.innerHTML =
+      `<p class="next-suggest__title">${L("Vorschlag")}</p>` +
+      list
+        .slice(0, 2)
+        .map((x, i) => `<div class="next-suggest__item"><span>${escapeHtml(x.text)}</span><button type="button" class="btn ${i ? "btn--ghost" : "btn--primary"} btn--sm" data-next-go="${x.slug}">${escapeHtml(x.btn)} →</button></div>`)
+        .join("") +
+      (NEXT["pdf-automatisieren"] ? `<p class="next-suggest__more"><a href="${NEXT["pdf-automatisieren"].url}">${L("Öfter dieselben Schritte? Als Ablauf automatisieren")}</a></p>` : "");
+    box.hidden = false;
+    box.querySelectorAll("[data-next-go]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const target = NEXT[btn.dataset.nextGo];
+        try {
+          await handoffPut({ blob, name: filename, type: blob.type || "application/pdf", at: Date.now() });
+          location.href = target.url + "#weiter";
+        } catch {
+          location.href = target.url; // ohne Speicher: Seite trotzdem öffnen, Datei dort neu wählen
+        }
+      })
+    );
+  }
+
+  // Übergabe zwischen Werkzeugen: eine Datei in IndexedDB (bleibt im Browser, max. 10 Minuten gültig)
+  function handoffDb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("pl-handoff", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("f");
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function handoffPut(rec) {
+    const db = await handoffDb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction("f", "readwrite");
+      tx.objectStore("f").put(rec, "file");
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function handoffTake() {
+    const db = await handoffDb();
+    return new Promise((res) => {
+      const tx = db.transaction("f", "readwrite");
+      const st = tx.objectStore("f");
+      const g = st.get("file");
+      g.onsuccess = () => {
+        st.delete("file");
+        res(g.result);
+      };
+      g.onerror = () => res(null);
+    });
+  }
+  if (location.hash === "#weiter" && window.indexedDB) {
+    history.replaceState(null, "", location.pathname + location.search);
+    // erst nach dem restlichen Aufbau der Seite (setTimeout), dann wie eine gewählte Datei behandeln
+    setTimeout(() => handoffTake()
+      .then((rec) => {
+        if (rec && rec.blob && Date.now() - rec.at < 10 * 60 * 1000) {
+          const f = new File([rec.blob], rec.name, { type: rec.type });
+          if (isAccepted(f)) addFiles([f]);
+        }
+      })
+      .catch(() => {}), 0);
   }
 
   function escapeHtml(s) {
@@ -657,6 +774,8 @@
       pv.innerHTML = "";
       pv.hidden = true;
     }
+    const ns = $("[data-next-suggest]");
+    if (ns) ns.hidden = true;
     showError("");
     show("pick");
   }

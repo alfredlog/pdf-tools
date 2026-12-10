@@ -148,6 +148,14 @@ function setFreeMode() {
 // In dieser Sprache vorhandene Werkzeuge (für Startseite, Menü, Footer)
 const shown = () => tools.filter((t) => LANG === "de" || availableIn(t.slug, LANG));
 
+// Werkzeuge, die nur in Deutschland Sinn ergeben (deutsches Arbeitszeugnis, deutsche Musterbriefe, GiroCode,
+// E-Rechnung nach deutschem Recht). Auf den englischen und französischen Seiten stehen sie NICHT im Menü, im
+// Fußbereich und zwischen den allgemeinen Werkzeugen – sonst steht auf jeder Seite „German …“ und Google hält
+// die ganze Website für ein Angebot nur für Deutschland. Sie bleiben erreichbar: eigene Gruppe am Ende der
+// Startseite („Für das Leben in Deutschland“).
+const DE_ONLY = new Set(["arbeitszeugnis-entschluesseln", "musterbrief", "girocode-erstellen", "e-rechnung-erstellen", "xrechnung-anzeigen", "e-rechnung-pruefen"]);
+const general = () => shown().filter((t) => LANG === "de" || !DE_ONLY.has(t.slug));
+
 // ---------------------------------------------------------------------------
 // Icons
 // ---------------------------------------------------------------------------
@@ -165,6 +173,7 @@ const GLYPHS = {
   einvoiceView: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/>',
   einvoiceCheck: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/>',
   merge: '<path d="M7 5v4a3 3 0 0 0 3 3h4a3 3 0 0 1 3 3v4M17 5v4a3 3 0 0 1-3 3"/><path d="m14 16 3 3 3-3"/>',
+  flow: '<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M18 9v3H12v3"/>',
   split: '<path d="M12 5v6m0 0-5 5v3m5-8 5 5v3"/><path d="m4 16 3 3 3-3M14 16l3 3 3-3"/>',
   remove: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/><path d="M10.5 11v5M13.5 11v5"/>',
   extract: '<rect x="4" y="4" width="10" height="13" rx="1.5"/><path d="M12 13h8m0 0-3-3m3 3-3 3"/>',
@@ -287,10 +296,11 @@ ${jsonLd.map((j) => `  <script type="application/ld+json">${JSON.stringify(j)}</
 
 function megaMenu() {
   return categories
+    .filter((c) => general().some((t) => t.cat === c.id))
     .map(
       (c) => `<div class="mega__col">
           <p class="mega__cat mega__cat--${c.color}">${c.hub ? `<a href="${url(c.hub)}">${esc(c.name)}</a>` : esc(c.name)}</p>
-          <ul>${shown()
+          <ul>${general()
             .filter((t) => t.cat === c.id)
             .map((t) => `<li><a href="${url(t.slug)}">${esc(t.name)}</a></li>`)
             .join("")}</ul>
@@ -351,10 +361,11 @@ function footer() {
         <p>${T("{n} kostenlose PDF-Werkzeuge ohne Anmeldung", { n: tools.filter((t) => !t.pro).length })}${FREE ? "" : T(", dazu PDF Libre Pro mit PDF-Editor und KI-Werkzeugen")}. ${T("Hochgeladene Dateien werden nach der Verarbeitung gelöscht.")}</p>
       </div>
       ${categories
+        .filter((c) => general().some((t) => t.cat === c.id))
         .map(
           (c) => `<div>
         <p class="site-footer__head">${esc(c.name)}</p>
-        <ul>${shown()
+        <ul>${general()
           .filter((t) => t.cat === c.id)
           .map((t) => `<li><a href="${url(t.slug)}">${esc(t.name)}</a></li>`)
           .join("")}</ul>
@@ -426,6 +437,7 @@ ${LANG === "de" ? "" : `<script>window.PL_LANG=${JSON.stringify(LANG)};window.PL
 // Suchbegriffe pro Werkzeug (Synonyme, auch EN/FR), damit die Suche „Was möchtest du tun?“ auch Alltagswörter versteht
 const KEYWORDS = {
   merge: "zusammenfügen verbinden kombinieren mehrere eine datei merge combine join fusionner assembler",
+  "pdf-automatisieren": "automatisieren ablauf workflow mehrere schritte stapel automation automate batch automatiser enchaîner",
   split: "teilen trennen aufteilen split separate diviser séparer",
   compress: "verkleinern kleiner komprimieren mb email zu groß shrink reduce size compress réduire compresser alléger",
   organize: "sortieren reihenfolge seiten verschieben reorder pages organiser",
@@ -481,7 +493,8 @@ function toolCard(t) {
 }
 
 function homePage() {
-  const list = shown();
+  const list = general();
+  const deOnly = LANG === "de" ? [] : shown().filter((t) => DE_ONLY.has(t.slug));
   const faq = [
     FREE
       ? [T("Ist PDF Libre kostenlos?"), T("Ja. Alle {n} Werkzeuge – auch der PDF-Editor und die KI-Werkzeuge – sind kostenlos und ohne Anmeldung nutzbar. In deine Dateien wird nie Werbung oder ein Wasserzeichen eingefügt.", { n: tools.length })]
@@ -543,7 +556,16 @@ function homePage() {
     </ul>${c.hub ? `\n    <p class="tgroup__more"><a href="${url(c.hub)}">${T("Alles rund um Bewerbung und Lebenslauf: Ratgeber, Vorlagen und Tipps →")}</a></p>` : ""}
   </div>`
     )
-    .join("\n  ")}
+    .join("\n  ")}${
+    deOnly.length
+      ? `\n  <div class="tgroup" data-group="de-only">
+    <h3 class="tgroup__title">${T("Für das Leben in Deutschland")}</h3>
+    <ul class="tgrid">
+      ${deOnly.map(toolCard).join("\n      ")}
+    </ul>
+  </div>`
+      : ""
+  }
 </section>
 
 ${FREE ? `<section class="wrap pro-band" aria-labelledby="pro-title">
@@ -679,9 +701,13 @@ function optionHtml(o) {
   }
 }
 
+// Werkzeuge, an die ein Ergebnis direkt weitergereicht werden kann (alle laufen über tool.js)
+const NEXT_TOOLS = ["compress", "ocr", "page-numbers", "protect", "pdf-to-docx", "split", "pdfa", "pdf-automatisieren"];
+
 function workspace(t) {
   if (t.ui.mode === "editor") return editorWorkspace(t);
   if (t.ui.mode === "slides") return slidesWorkspace(t);
+  if (t.ui.mode === "workflow") return workflowWorkspace(t);
   if (t.ui.mode === "cv") return cvWorkspace(t);
   if (t.ui.mode === "form") return formWorkspace(t);
   if (t.ui.mode === "invoice") return invoiceWorkspace(t);
@@ -706,6 +732,12 @@ function workspace(t) {
     savings: ui.showSavings ? "true" : undefined,
     pro: t.pro ? "true" : undefined,
     live: ui.endpoint === "/api/ai/translate" ? "true" : undefined, // Fortschritt beim Server erfragen
+    // Ziele für „Als Nächstes“-Vorschläge nach dem Ergebnis (tool.js → suggestNext): Name + Adresse je Sprache
+    next: JSON.stringify(
+      Object.fromEntries(
+        NEXT_TOOLS.filter((s) => bySlug[s] && s !== t.slug && (LANG === "de" || availableIn(s, LANG))).map((s) => [s, { name: bySlug[s].name, url: url(s) }])
+      )
+    ),
   };
   const dataAttrs = Object.entries(data)
     .filter(([, v]) => v !== undefined)
@@ -775,6 +807,7 @@ function workspace(t) {
           <div class="done__preview" data-done-preview hidden></div>
           <a class="btn btn--primary btn--lg" data-download href="#">${T("Herunterladen")}</a>
           <button type="button" class="btn btn--link" data-action="reset">${T("Noch eine Datei bearbeiten")}</button>
+          <div class="next-suggest" data-next-suggest hidden aria-live="polite"></div>
           <div class="done__next">
             <p>${T("Weiter mit:")}</p>
             <ul>${t.related
@@ -1367,6 +1400,78 @@ function invoiceWorkspace(t) {
 }
 
 // PDF → PowerPoint mit Design-Auswahl und Live-Vorschau (Logik: public/assets/slides.js)
+// PDF automatisieren: mehrere Werkzeuge nacheinander auf dieselben Dateien (Logik: public/assets/workflow.js).
+// Die Schritte laufen über dieselben Server-Schnittstellen wie die einzelnen Werkzeuge bzw. im Browser.
+function workflowWorkspace(t) {
+  const c = catById[t.cat].color;
+  // [id, Name, Kurzbeschreibung, Schritte]
+  const presets = [
+    ["email", T("Fertig für E-Mail"), T("Zusammenfügen und auf höchstens 5 MB bringen"), "merge,maxsize:5"],
+    ["portal", T("Upload-Portal (max. 2 MB)"), T("Zusammenfügen und so weit verkleinern, dass es unter 2 MB bleibt"), "merge,maxsize:2"],
+    ["archive", T("Scans archivieren"), T("Zusammenfügen, Text erkennbar machen, als PDF/A speichern"), "merge,ocr,pdfa"],
+    ["private", T("Vertraulich verschicken"), T("Zusammenfügen, verkleinern, mit Passwort schützen"), "merge,compress,protect"],
+    ["draft", T("Entwurf kennzeichnen"), T("Zusammenfügen, Seitenzahlen, Wasserzeichen „ENTWURF“"), "merge,pagenumbers,watermark"],
+    ["word", T("Scan in Word"), T("Zusammenfügen und als bearbeitbare Word-Datei ausgeben"), "merge,word"],
+  ];
+  return `<section class="tool tool--${c}" data-workflow aria-label="${esc(t.name)}">
+    <div class="wf">
+      <div class="wf__col">
+        <h2 class="wf__h">${T("1. Ablauf wählen")}</h2>
+        <div class="wf-presets" role="list">
+          ${presets
+            .map(
+              ([id, name, desc, steps]) =>
+                `<button type="button" class="wf-preset" role="listitem" data-preset="${id}" data-steps="${steps}"><strong>${name}</strong><span>${desc}</span></button>`
+            )
+            .join("")}
+        </div>
+        <div class="wf-saved" data-saved hidden><p class="wf__sub">${T("Deine gespeicherten Abläufe")}</p><div data-saved-list></div></div>
+        <h2 class="wf__h">${T("2. Schritte anpassen")}</h2>
+        <ol class="wf-steps" data-steplist></ol>
+        <div class="wf-add">
+          <select data-add aria-label="${T("Schritt hinzufügen")}">
+            <option value="">${T("+ Schritt hinzufügen …")}</option>
+            <option value="merge">${T("Zusammenfügen")}</option>
+            <option value="compress">${T("Komprimieren")}</option>
+            <option value="maxsize:5">${T("Auf Zielgröße bringen")}</option>
+            <option value="ocr">${T("Text erkennen (OCR)")}</option>
+            <option value="pagenumbers">${T("Seitenzahlen einfügen")}</option>
+            <option value="watermark">${T("Wasserzeichen")}</option>
+            <option value="pdfa">${T("PDF/A (Archiv)")}</option>
+            <option value="protect">${T("Mit Passwort schützen")}</option>
+            <option value="word">${T("In Word umwandeln")}</option>
+          </select>
+          <button type="button" class="btn btn--link" data-save>${T("Ablauf speichern")}</button>
+        </div>
+      </div>
+      <div class="wf__col">
+        <h2 class="wf__h">${T("3. Dateien wählen und starten")}</h2>
+        <div class="drop" data-drop>
+          ${toolIcon(t, 48)}
+          <label class="btn btn--primary btn--lg drop__btn">
+            ${ICON.upload}<span>${T("Dateien auswählen")}</span>
+            <input type="file" class="visually-hidden" accept=".pdf,application/pdf" multiple data-input>
+          </label>
+          <p class="drop__or">${T("oder Dateien hierher ziehen")}</p>
+          <p class="drop__hint">${T("Eine oder mehrere PDF-Dateien")}</p>
+        </div>
+        <ul class="wf-files" data-files></ul>
+        <div class="wf-pw" data-pw hidden>
+          <label for="wf-pw">${T("Passwort für die PDF")}</label>
+          <input id="wf-pw" type="password" minlength="4" maxlength="64" autocomplete="new-password" data-password>
+        </div>
+        <button type="button" class="btn btn--primary btn--lg wf-run" data-run disabled>${T("Ablauf starten")}</button>
+        <ol class="wf-log" data-log hidden></ol>
+        <p class="form-error" data-error hidden></p>
+        <div class="wf-done" data-done hidden>
+          <a class="btn btn--primary btn--lg" data-download href="#">${T("Herunterladen")}</a>
+        </div>
+        <p class="privacy">${ICON.shield}<span>${T("<strong>Sicher:</strong> Verschlüsselte Übertragung, die Dateien werden spätestens nach 30 Minuten gelöscht.")}</span></p>
+      </div>
+    </div>
+  </section>`;
+}
+
 function slidesWorkspace(t) {
   const c = catById[t.cat].color;
   const presets = [
@@ -1655,6 +1760,10 @@ ${
   }
   if (t.ui.mode === "form") {
     const scripts = ["/vendor/pdf.min.js", "/vendor/pdf-lib.min.js", `/assets/form-detect.js?v=${BUILD_ID}`, `/assets/form.js?v=${BUILD_ID}`].map((s) => `\n<script src="${s}" defer></script>`).join("");
+    return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts });
+  }
+  if (t.ui.mode === "workflow") {
+    const scripts = ["/vendor/pdf-lib.min.js", `/assets/workflow.js?v=${BUILD_ID}`].map((x) => `\n<script src="${x}" defer></script>`).join("");
     return page({ title: t.title, description: t.description, slug: t.slug, body, jsonLd, activeSlug: t.slug, scripts });
   }
   if (t.ui.mode === "slides") {
