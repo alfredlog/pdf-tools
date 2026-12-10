@@ -2272,13 +2272,33 @@ def _scan_line_y0(b, size, hl, others=None):
     return base - size * 0.966
 
 
-def _retype_page(page, pblocks, info, fonts, chars, note, base_dir):
+def _retype_page(page, pblocks, info, fonts, chars, note, base_dir, word=False):
     """Fassung „neu gesetzt“ für eine gescannte Seite: weißes Blatt, Logo/Stempel/Unterschriften als Bild an
     ihrer Stelle, Tabellenrahmen als gerade Linien, sämtlicher Text sauber getippt – in EINER Schriftfamilie,
-    einheitlicher Farbe und festen Größen je Rolle (Kopf, Titel, Text, Tabelle)."""
+    einheitlicher Farbe und festen Größen je Rolle (Kopf, Titel, Text, Tabelle).
+    word=True (für PDF → Word): Grafiken als einzelne Bilder statt eines ganzseitigen Bildes – ein Bild über die
+    ganze Seite würde Word als Hintergrund unter den Text legen und die Tabellen-/Absatzerkennung stören."""
     page.add_redact_annot(page.rect, fill=(1, 1, 1))
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
-    page.insert_image(page.rect, filename=os.path.join(base_dir, info["gfx"]))
+    if not word:
+        page.insert_image(page.rect, filename=os.path.join(base_dir, info["gfx"]))
+    else:
+        import io
+        import numpy as np
+        from PIL import Image
+        gim = Image.open(os.path.join(base_dir, info["gfx"])).convert("RGB")
+        kx, ky = gim.width / page.rect.width, gim.height / page.rect.height
+        for g in info.get("graphics", []):
+            gr = pymupdf.Rect(g) & page.rect
+            if gr.width < 6 or gr.height < 6:
+                continue
+            crop = gim.crop((int(gr.x0 * kx), int(gr.y0 * ky), int(gr.x1 * kx), int(gr.y1 * ky)))
+            a_ = np.asarray(crop.convert("L"))
+            if (a_ < 200).mean() < 0.003:
+                continue  # leer (Text wurde herausgenommen)
+            buf = io.BytesIO()
+            crop.save(buf, format="PNG")
+            page.insert_image(gr, stream=buf.getvalue())
     ink = (0.1, 0.1, 0.1)
     reviewed = info.get("reviewed")
     hl, vl = _straight_lines(info)
@@ -2633,9 +2653,19 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
     if os.path.exists(sp_path):
         with open(sp_path, encoding="utf-8") as fh:
             allpages = json.load(fh)
+    word = layout == "word"  # PDF → Word: Scan neu setzen, Text = erkannter Text (keine Übersetzung)
+    if word:
+        layout = "retype"
+        for b in blocks:
+            b["translation"] = b.get("translation") or html.escape(b.get("text") or "", quote=False)
+            b["role"] = b.get("role") if b.get("role") != "name" else "text"
+        for info in allpages.values():
+            info["reviewed"] = True
     scanpages = allpages if layout == "retype" else {}
     by_page = {}
     for b in blocks:
+        if word:
+            break
         # Übersetzung gleich Original (Namen, Zahlen, Stempeltext)? Dann bleibt die Stelle unangetastet.
         if b.get("translation") and _nw(b["translation"]) == _nw(b.get("text")):
             b["translation"] = ""
@@ -2653,7 +2683,7 @@ def cmd_apply(in_path, blocks_path, out_path, layout="original", note=""):
     for key, info in scanpages.items():
         pno = int(key)
         pblocks = [b for b in blocks if b["page"] == pno and b.get("scanned")]
-        _retype_page(doc[pno], pblocks, info, fonts, chars.get(("times" if info.get("serif") else "helvetica", False, info.get("serif")), set()), note, eraser.base_dir)
+        _retype_page(doc[pno], pblocks, info, fonts, chars.get(("times" if info.get("serif") else "helvetica", False, info.get("serif")), set()), note, eraser.base_dir, word=word)
         by_page.pop(pno, None)
     for pno, items in by_page.items():
         page = doc[pno]

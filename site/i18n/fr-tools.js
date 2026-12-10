@@ -526,7 +526,7 @@ module.exports = {
     faq: [
       ["Combien coûte le résumé ?", "Résumer un PDF fait partie de PDF Libre Pro : 14 jours d’essai gratuit, puis abonnement ou pass journée."],
       ["Le résumé est-il fiable ?", "L’IA ne restitue que ce qui figure dans le document. Pour les décisions importantes, vérifiez quand même délais et montants dans l’original."],
-      ["Est-ce possible avec des PDF scannés ?", "Non, les pages scannées sont des images sans texte. Utilisez d’abord « Rendre un PDF cherchable (OCR) »."],
+      ["Est-ce possible avec des PDF scannés ?", "Oui. Les pages scannées et les photos de téléphone sont d’abord lues automatiquement par reconnaissance de texte – le mieux avec un scan net et droit."],
       ["Que devient mon document ?", "Le texte est transmis chiffré au service d’IA, utilisé uniquement pour le résumé et non conservé. Le fichier est supprimé juste après."],
     ],
     free: {

@@ -525,7 +525,7 @@ module.exports = {
     faq: [
       ["How much does the summary cost?", "Summarize PDF is part of PDF Libre Pro: try it free for 14 days, then by subscription or day pass."],
       ["How accurate is the summary?", "The AI only reproduces what is in the document. For important decisions, still check deadlines and amounts in the original."],
-      ["Does this work with scanned PDFs?", "No, scanned pages are images without text. Use “Make PDF searchable (OCR)” first."],
+      ["Does this work with scanned PDFs?", "Yes. Scanned pages and phone photos are read automatically with text recognition first – a sharp, straight scan works best."],
       ["What happens to my document?", "The text is sent encrypted to the AI service, used only for the summary and not stored. The file is deleted right afterwards."],
     ],
     free: {

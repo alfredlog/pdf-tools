@@ -465,7 +465,7 @@ module.exports = [
     faq: [
       ["Was kostet die Zusammenfassung?", "PDF zusammenfassen gehört zu PDF Libre Pro: 14 Tage kostenlos testen, danach im Abo oder mit Tagespass."],
       ["Wie genau ist die Zusammenfassung?", "Die KI gibt nur wieder, was im Dokument steht. Bei wichtigen Entscheidungen prüfe Fristen und Beträge trotzdem im Original."],
-      ["Funktioniert das mit gescannten PDFs?", "Nein, gescannte Seiten sind Bilder ohne Text."],
+      ["Funktioniert das mit gescannten PDFs?", "Ja. Gescannte Seiten und Handyfotos werden vorher automatisch per Texterkennung gelesen – am besten klappt es mit einem scharfen, geraden Scan."],
       ["Was passiert mit meinem Dokument?", "Der Text wird verschlüsselt an den KI-Dienst übertragen, nur für die Zusammenfassung verwendet und nicht gespeichert. Die Datei wird direkt danach gelöscht."],
     ],
     related: ["translate", "pdf-to-docx", "split", "compress"],

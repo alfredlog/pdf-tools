@@ -479,10 +479,22 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
     try {
       const [file] = requireFiles(req);
       const textFile = path.join(req.jobDir, "text.json");
-      const { pages } = await pythonJson(["text", file.path, textFile], textFile);
-      const full = pages.map((t, i) => `[Seite ${i + 1}]\n${t.trim()}`).join("\n\n").replace(/[ \t]+/g, " ");
+      let { pages } = await pythonJson(["text", file.path, textFile], textFile);
+      const joinPages = () => pages.map((t, i) => `[Seite ${i + 1}]\n${t.trim()}`).join("\n\n").replace(/[ \t]+/g, " ");
+      let full = joinPages();
       if (full.replace(/\[Seite \d+\]|\s/g, "").length < 40) {
-        throw new ApiError("In dieser PDF wurde kaum Text gefunden. Ist sie gescannt? Dann kann sie nicht zusammengefasst werden.", 422);
+        // gescannt: erst Texterkennung (gleiche Vorbereitung wie bei Übersetzen/Word), dann zusammenfassen
+        const ocr = path.join(req.jobDir, "ocr.pdf");
+        try {
+          await run(PYTHON, [moreScript, "ocr", file.path, ocr, "deu+eng+fra"], { timeout: 4 * 60 * 1000 });
+          ({ pages } = await pythonJson(["text", ocr, textFile], textFile));
+          full = joinPages();
+        } catch {
+          /* Texterkennung nicht möglich – Meldung unten */
+        }
+      }
+      if (full.replace(/\[Seite \d+\]|\s/g, "").length < 40) {
+        throw new ApiError("In dieser PDF wurde kaum Text gefunden – auch die Texterkennung konnte nichts lesen. Ist der Scan scharf und gerade?", 422);
       }
       const text = full.slice(0, MAX_SUMMARY_CHARS);
       const system = summaryPrompt(req.body.length, req.body.lang || "de");
@@ -1023,4 +1035,5 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
 };
 
 module.exports.enabled = enabled;
+module.exports.reviewScanPages = reviewScanPages; // auch für PDF → Word (KI-Durchsicht der Scan-Erkennung)
 module.exports.LANGUAGES = LANGUAGES;

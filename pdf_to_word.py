@@ -23,6 +23,7 @@ Fehlercodes auf stderr (für app.js): password, ocr-missing
 """
 import argparse
 import io
+import json
 import logging
 import os
 import re
@@ -39,6 +40,7 @@ logging.disable(logging.WARNING)
 pymupdf.TOOLS.mupdf_display_errors(False)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # pdf_ai (Scan-Erkennung) liegt daneben
 # Carlito: frei, gleiche Maße wie Calibri (Word zeigt sie als Calibri an) – enthält €, „“ und Akzente
 FONT_R = os.path.join(HERE, "fonts", "cv", "Carlito-Regular.ttf")
 FONT_B = os.path.join(HERE, "fonts", "cv", "Carlito-Bold.ttf")
@@ -441,21 +443,95 @@ def rebuild_scanned(src_page, out_doc, lang):
     return page
 
 
-def prepare(src, lang, ocr):
-    """Neue PDF, in der gescannte Seiten durch neu aufgebaute ersetzt sind. None, wenn nichts zu tun ist."""
+def scan_stage(src, scanned, lang, workdir):
+    """Schritt 1 für gescannte Seiten – dieselbe Erkennung wie bei „PDF übersetzen“ (pdf_ai.scanblocks):
+    gerade richten, Papier säubern, Tabellenlinien finden, Zeilen und Tabellenzellen einzeln lesen, Logo/Stempel/
+    Unterschrift als Grafik abtrennen. Ergebnis in workdir: scan.pdf (nur die gescannten Seiten) + blocks.json."""
+    import pdf_ai
+
+    sub = pymupdf.open()
+    for i in scanned:
+        sub.insert_pdf(src, from_page=i, to_page=i)
+    sub_path = os.path.join(workdir, "scan.pdf")
+    sub.save(sub_path)
+    langs = lang if re.fullmatch(r"[a-z_]{3,8}(\+[a-z_]{3,8}){0,3}", lang or "") else "deu+eng"
+    with open(os.devnull, "w") as dn:  # pdf_ai schreibt Fortschritt auf stdout – app.js liest nur unsere letzte Zeile
+        old = sys.stdout
+        sys.stdout = dn
+        try:
+            pdf_ai.cmd_scanblocks(sub_path, os.path.join(workdir, "blocks.json"), langs)
+        finally:
+            sys.stdout = old
+    with open(os.path.join(workdir, "scanned.json"), "w") as fh:
+        json.dump(scanned, fh)
+
+
+def build_stage(src, workdir):
+    """Schritt 2: gescannte Seiten neu setzen (weißes Blatt, getippter Text, gerade Vektorlinien → Word-Tabellen,
+    Logo/Stempel/Unterschrift als einzelne Bilder). Liegt eine KI-Durchsicht vor (review.json), wird sie vorher
+    eingearbeitet. Gibt die zusammengesetzte PDF zurück: digitale Seiten unverändert, Scans neu gesetzt."""
+    import pdf_ai
+
+    blocks = os.path.join(workdir, "blocks.json")
+    review = os.path.join(workdir, "review.json")
+    with open(os.devnull, "w") as dn:
+        old = sys.stdout
+        sys.stdout = dn
+        try:
+            if os.path.exists(review):
+                pdf_ai.cmd_scanrefine(blocks, review)
+            pdf_ai.cmd_apply(os.path.join(workdir, "scan.pdf"), blocks, os.path.join(workdir, "retyped.pdf"), "word", "")
+        finally:
+            sys.stdout = old
+    with open(os.path.join(workdir, "scanned.json")) as fh:
+        scanned = json.load(fh)
+    retyped = pymupdf.open(os.path.join(workdir, "retyped.pdf"))
+    out = pymupdf.open()
+    for i in range(len(src)):
+        if i in scanned:
+            k = scanned.index(i)
+            out.insert_pdf(retyped, from_page=k, to_page=k)
+        else:
+            out.insert_pdf(src, from_page=i, to_page=i)
+    return out
+
+
+def scanned_pages(src, ocr):
     scanned = [i for i, p in enumerate(src) if is_scanned(p)] if ocr != "off" else []
-    if not scanned:
-        return None, 0
     if len(scanned) > MAX_SCANNED:
         print("too-many-scans", file=sys.stderr)
         sys.exit(4)
-    out = pymupdf.open()
-    for i, p in enumerate(src):
-        if i in scanned:
-            rebuild_scanned(p, out, lang)
-        else:
-            out.insert_pdf(src, from_page=i, to_page=i)
-    return out, len(scanned)
+    return scanned
+
+
+def prepare(src, lang, ocr, workdir=None):
+    """Neue PDF, in der gescannte Seiten durch neu aufgebaute ersetzt sind. None, wenn nichts zu tun ist.
+    workdir: Schritt 1 (Erkennung) ist dort schon gelaufen, evtl. mit KI-Durchsicht → nur noch neu setzen."""
+    if workdir and os.path.exists(os.path.join(workdir, "scanned.json")):
+        with open(os.path.join(workdir, "scanned.json")) as fh:
+            n = len(json.load(fh))
+        return build_stage(src, workdir), n
+    scanned = scanned_pages(src, ocr)
+    if not scanned:
+        return None, 0
+    wd = workdir or tempfile.mkdtemp(prefix="p2w-")
+    try:
+        scan_stage(src, scanned, lang, wd)
+        return build_stage(src, wd), len(scanned)
+    except SystemExit:
+        raise
+    except Exception as e:  # neue Erkennung fehlgeschlagen → bisheriger einfacher Neuaufbau als Rückfall
+        print(f"scan pipeline fallback: {e}", file=sys.stderr)
+        out = pymupdf.open()
+        for i, p in enumerate(src):
+            if i in scanned:
+                rebuild_scanned(p, out, lang)
+            else:
+                out.insert_pdf(src, from_page=i, to_page=i)
+        return out, len(scanned)
+    finally:
+        if not workdir:
+            shutil.rmtree(wd, ignore_errors=True)
 
 
 # --------------------------------------------------------------------------- Umwandeln
@@ -560,14 +636,51 @@ def main():
     ap.add_argument("--mode", choices=["flow", "exact"], default="flow")
     ap.add_argument("--ocr", choices=["auto", "off"], default="auto")
     ap.add_argument("--lang", default="deu+eng")
+    # zweistufig für die KI-Durchsicht (app.js): --scan-only DIR erkennt nur und hört auf; danach prüft die KI
+    # die Erkennung (review.json in DIR), dann folgt der Aufruf mit --workdir DIR
+    ap.add_argument("--scan-only")
+    ap.add_argument("--workdir")
     a = ap.parse_args()
 
     src = pymupdf.open(a.src)
     if src.needs_pass:
         print("password", file=sys.stderr)
         return 2
+    if a.scan_only:
+        scanned = scanned_pages(src, a.ocr)
+        if scanned:
+            scan_stage(src, scanned, a.lang, a.scan_only)
+        print(f"scanned={len(scanned)} pages={len(src)}")
+        return 0
+    # Nur gescannte Seiten (der Normalfall bei Zeugnissen, Bescheiden, Handyfotos): Word-Datei direkt aus der
+    # Scan-Erkennung bauen (scan_docx) – echte Tabellen, Absätze, Bilder; kein Umweg über eine PDF
+    scanned = scanned_pages(src, a.ocr)
+    if scanned and len(scanned) == len(src):
+        wd = a.workdir or tempfile.mkdtemp(prefix="p2w-")
+        try:
+            if not os.path.exists(os.path.join(wd, "scanned.json")):
+                scan_stage(src, scanned, a.lang, wd)
+            import pdf_ai
+            import scan_docx
+            review = os.path.join(wd, "review.json")
+            if os.path.exists(review):
+                with open(os.devnull, "w") as dn:
+                    old, sys.stdout = sys.stdout, dn
+                    try:
+                        pdf_ai.cmd_scanrefine(os.path.join(wd, "blocks.json"), review)
+                    finally:
+                        sys.stdout = old
+            scan_docx.build(os.path.join(wd, "scan.pdf"), os.path.join(wd, "blocks.json"), a.dst)
+            postprocess(a.dst)
+            print(f"scanned={len(scanned)} pages={len(src)}")
+            return 0
+        except Exception as e:  # unerwarteter Fehler → bisheriger Weg (neu gesetzte PDF → pdf2docx)
+            print(f"scan_docx fallback: {e}", file=sys.stderr)
+        finally:
+            if not a.workdir:
+                shutil.rmtree(wd, ignore_errors=True)
     with tempfile.TemporaryDirectory() as d:
-        rebuilt, nscan = prepare(src, a.lang, a.ocr)
+        rebuilt, nscan = prepare(src, a.lang, a.ocr, a.workdir)
         pdf = a.src
         if rebuilt is not None:
             pdf = os.path.join(d, "rebuilt.pdf")

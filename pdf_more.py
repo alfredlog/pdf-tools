@@ -15,16 +15,68 @@ Weitere PDF-Werkzeuge (vom Server mit `run(PYTHON, …)` aufgerufen).
 Fehler werden als Schlüsselwort auf stderr gemeldet (z. B. "nothing-found"), der Server übersetzt sie in Klartext.
 """
 import json
+import os
 import re
 import sys
 
 import pymupdf
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # pdf_ai liegt daneben
 
 # ---------------------------------------------------------------------------
 # OCR
 # ---------------------------------------------------------------------------
 def has_text(page):
     return len(page.get_text().strip()) > 25
+
+
+def _scan_words(page, lang):
+    """Wörter einer gescannten Seite – mit derselben Vorbereitung wie bei „PDF übersetzen“ / „PDF in Word“:
+    Licht und Schatten ausgleichen, Tabellenlinien entfernen (sonst übersieht Tesseract ganze Tabellenzeilen),
+    schräge Aufnahmen gerade drehen, zwei Tesseract-Modi kombinieren. Die Wortkästen werden danach zurück auf das
+    unveränderte Seitenbild gerechnet – die unsichtbare Textebene liegt genau über den Wörtern im Scan.
+    Rückgabe: ([(x0, y0, x1, y1, wort) in PDF-Punkten], Schräglage in Grad)."""
+    import math
+
+    import numpy as np
+    from PIL import Image
+
+    import pdf_ai
+
+    zoom = 300 / 72
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
+    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width).astype(np.float32)
+    prep = pdf_ai._remove_rules(pdf_ai._normalize(gray))
+    angle = pdf_ai._skew_angle(pdf_ai._ocr_words(prep, lang, quick=True))
+    if abs(angle) > 0.25:
+        prep = np.asarray(Image.fromarray(prep.astype(np.uint8)).rotate(angle, resample=Image.BICUBIC, fillcolor=255)).astype(np.float32)
+    else:
+        angle = 0.0
+    words = pdf_ai._ocr_words(prep, lang)
+    cx, cy = pix.width / 2, pix.height / 2
+    a = math.radians(angle)
+    ca, sa = math.cos(a), math.sin(a)
+    out = []
+    for w in words:
+        if w["conf"] < 30 or not w["text"].strip():
+            continue
+        # Mittelpunkt des Worts aus dem gedrehten Bild zurück ins Original (PIL dreht gegen den Uhrzeigersinn)
+        mx, my = (w["x0"] + w["x1"]) / 2 - cx, (w["y0"] + w["y1"]) / 2 - cy
+        ox, oy = cx + mx * ca - my * sa, cy + mx * sa + my * ca
+        hw, hh = (w["x1"] - w["x0"]) / 2, (w["y1"] - w["y0"]) / 2
+        out.append(((ox - hw) / zoom, (oy - hh) / zoom, (ox + hw) / zoom, (oy + hh) / zoom, w["text"]))
+    # Lesereihenfolge (Zeile für Zeile, links nach rechts) – sonst kommt beim Kopieren Wortsalat heraus
+    if out:
+        mh = sorted(o[3] - o[1] for o in out)[len(out) // 2]
+        rows = []
+        for o in sorted(out, key=lambda o: (o[1] + o[3]) / 2):
+            cyo = (o[1] + o[3]) / 2
+            if rows and abs(cyo - rows[-1][0]) < mh * 0.5:
+                rows[-1][1].append(o)
+            else:
+                rows.append([cyo, [o]])
+        out = [o for _, r in rows for o in sorted(r, key=lambda o: o[0])]
+    return out, angle
 
 
 def cmd_ocr(src, dst, lang):
@@ -39,12 +91,12 @@ def cmd_ocr(src, dst, lang):
         if has_text(page):
             continue
         try:
-            tp = page.get_textpage_ocr(dpi=300, full=True, language=lang)
+            words, angle = _scan_words(page, lang)
         except Exception as e:  # Tesseract fehlt oder Sprache nicht installiert
             print(f"ocr-missing:{e}", file=sys.stderr)
             return 5
-        words = page.get_text("words", textpage=tp)
-        for x0, y0, x1, y1, word, *_ in words:
+        rot = pymupdf.Matrix(angle)  # Text so schräg legen wie die Zeile im Bild
+        for x0, y0, x1, y1, word in words:
             w, h = x1 - x0, y1 - y0
             if w <= 0 or h <= 0 or not word.strip():
                 continue
@@ -52,7 +104,8 @@ def cmd_ocr(src, dst, lang):
             natural = pymupdf.get_text_length(word, fontname="helv", fontsize=fs) or 1
             point = pymupdf.Point(x0, y1 - h * 0.18)
             # unsichtbarer Text (render_mode=3), auf die Wortbreite gestreckt → Markieren trifft das Wort im Bild
-            page.insert_text(point, word + " ", fontsize=fs, fontname="helv", render_mode=3, morph=(point, pymupdf.Matrix(w / natural, 1)))
+            page.insert_text(point, word + " ", fontsize=fs, fontname="helv", render_mode=3,
+                             morph=(point, pymupdf.Matrix(w / natural, 1) * rot))
         done += 1
     if done == 0:
         print("already-text", file=sys.stderr)

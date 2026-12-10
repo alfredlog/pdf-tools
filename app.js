@@ -933,9 +933,24 @@ api.post(
     const mode = req.body.mode === "exact" ? "exact" : "flow";
     const ocr = req.body.ocr === "off" ? "off" : "auto";
     const lang = OCR_LANGS[req.body.ocr] || "deu+eng";
+    // KI-Durchsicht der Scan-Erkennung (gpt-6-luna, ca. 0,2 ct pro Seite): nur für zahlende Nutzer und nur,
+    // wenn WORD_SCAN_AI=on gesetzt ist – vorerst aus. Ohne sie: dieselbe Erkennung, nur ohne KI-Korrektur.
+    const scanAi = process.env.WORD_SCAN_AI === "on" && aiRouter.enabled && ocr !== "off" && req.user && auth.accessOf(req.user).active;
+    const extra = [];
     try {
+      if (scanAi) {
+        const wd = path.join(req.jobDir, "scan");
+        await fsp.mkdir(wd, { recursive: true });
+        await run(PYTHON, [PDF_TO_WORD, file.path, out, "--ocr", ocr, "--lang", lang, "--scan-only", wd], { timeout: 6 * 60 * 1000 });
+        try {
+          await aiRouter.reviewScanPages(wd, path.join(wd, "blocks.json"));
+        } catch (e) {
+          console.error("Word-Scan-Durchsicht übersprungen:", e.message);
+        }
+        extra.push("--workdir", wd);
+      }
       // Texterkennung braucht ~3–4 s pro gescannter Seite → mehr Zeit als andere Werkzeuge
-      await run(PYTHON, [PDF_TO_WORD, file.path, out, "--mode", mode, "--ocr", ocr, "--lang", lang], { timeout: 6 * 60 * 1000 });
+      await run(PYTHON, [PDF_TO_WORD, file.path, out, "--mode", mode, "--ocr", ocr, "--lang", lang, ...extra], { timeout: 6 * 60 * 1000 });
     } catch (e) {
       const err = e.stderr || "";
       if (/password/.test(err)) throw new UserError(PW_ERR);
