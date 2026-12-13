@@ -322,23 +322,32 @@
   // ---------------------------------------------------------------- „Mit KI formulieren“ direkt am Feld
   // Die Person schreibt Stichwörter ins Feld (z. B. „Kasse, Kunden beraten, Inventur“), die KI macht daraus
   // Stichpunkte – mit Position, Firma und Zeitraum als Kontext. Vorschlag erst ansehen, dann übernehmen.
-  // Beispiel-Stichwörter passend zum Ort im Formular – für Hinweis, Platzhalter und Fehlermeldung
+  // Beispiel-Stichwörter passend zum Ort im Formular – für Hinweis, Platzhalter und Fehlermeldung.
+  // In der Sprache des LEBENSLAUFS (data.lang), denn die Stichwörter landen im Lebenslauf; erkannt werden
+  // Abschnitte und Titel auf Deutsch, Englisch und Französisch.
+  const EXAMPLES = {
+    de: { job: "Kasse, Kunden beraten, Inventur", lang: "Niveau B2 erreicht, Grammatik, Prüfungsvorbereitung", school: "Leistungskurse Mathe und Physik, Abitur", study: "Schwerpunkt Data Science, Abschlussarbeit über Chatbots", project: "Web-App mit React, Login, Datenbank", cert: "AWS Cloud Practitioner 2024, Erste-Hilfe-Kurs", volunteer: "Jugendtrainer im Fußballverein, Hausaufgabenhilfe", hobby: "Fußball, Fotografie, Kochen", licence: "Klasse B", other: "ein paar Stichwörter zum Inhalt" },
+    en: { job: "cash desk, advising customers, stocktaking", lang: "reached B2, grammar, exam preparation", school: "advanced maths and physics, A levels", study: "focus on data science, thesis on chatbots", project: "web app with React, login, database", cert: "AWS Cloud Practitioner 2024, first aid course", volunteer: "youth football coach, homework help", hobby: "football, photography, cooking", licence: "category B", other: "a few keywords about the content" },
+    fr: { job: "caisse, conseil clients, inventaire", lang: "niveau B2 atteint, grammaire, préparation à l’examen", school: "spécialités maths et physique, baccalauréat", study: "spécialisation data science, mémoire sur les chatbots", project: "application web avec React, connexion, base de données", cert: "AWS Cloud Practitioner 2024, formation premiers secours", volunteer: "entraîneur de foot pour les jeunes, aide aux devoirs", hobby: "football, photographie, cuisine", licence: "permis B", other: "quelques mots-clés sur le contenu" },
+  };
   function keywordExample(kind, ctx = {}) {
     const t = `${ctx.section || ""} ${ctx.title || ""}`.toLowerCase();
+    let k = "job";
     if (kind === "education") {
-      if (/sprach|deutsch|kurs|language|langue|cours/.test(t)) return tr("„Niveau B2 erreicht, Grammatik, Prüfungsvorbereitung“");
-      if (/schule|gymnas|abitur|school|lycée|bac/.test(t)) return tr("„Leistungskurse Mathe und Physik, Abitur“");
-      return tr("„Schwerpunkt Data Science, Abschlussarbeit über Chatbots“");
+      if (/sprach|deutsch|englisch|französisch|kurs|language|german|english|french|langue|cours|allemand|anglais|français|dsh|testdaf|toefl|ielts|delf|goethe/.test(t)) k = "lang";
+      else if (/schule|gymnas|abitur|realschul|school|a.level|lycée|lycee|collège|bac|baccalaur|diplôme d.état|diplome d.etat/.test(t)) k = "school";
+      else k = "study";
+    } else if (kind === "projects") k = "project";
+    else if (kind === "extra") {
+      if (/zertifik|certif|weiterbild|training|formation continue/.test(t)) k = "cert";
+      else if (/ehrenamt|volunt|bénévol|benevol|engagement/.test(t)) k = "volunteer";
+      else if (/interess|hobb|freizeit|loisir|intérêt|interet/.test(t)) k = "hobby";
+      else if (/führerschein|fuhrerschein|licen|permis/.test(t)) k = "licence";
+      else k = "other";
     }
-    if (kind === "projects") return tr("„Web-App mit React, Login, Datenbank“");
-    if (kind === "extra") {
-      if (/zertifik|certif/.test(t)) return tr("„AWS Cloud Practitioner 2024, Erste-Hilfe-Kurs“");
-      if (/ehrenamt|volunt|bénévol/.test(t)) return tr("„Jugendtrainer im Fußballverein, Hausaufgabenhilfe“");
-      if (/interess|hobby|loisir|intérêt/.test(t)) return tr("„Fußball, Fotografie, Kochen“");
-      if (/führerschein|licen|permis/.test(t)) return tr("„Klasse B“");
-      return tr("„ein paar Stichwörter zum Inhalt“");
-    }
-    return tr("„Kasse, Kunden beraten, Inventur“");
+    const lang = EXAMPLES[data.lang] ? data.lang : "de";
+    const q = { de: ["„", "“"], en: ["“", "”"], fr: ["« ", " »"] }[UI] || ["„", "“"];
+    return q[0] + EXAMPLES[lang][k] + q[1];
   }
 
   function aiWrite(kind, obj, key, ctx = {}) {
@@ -798,7 +807,7 @@
     })
   );
   $("[data-accent]").addEventListener("input", (e) => { data.accent = e.target.value; changed(); });
-  $("[data-lang]").addEventListener("change", (e) => { data.lang = e.target.value; changed(); });
+  $("[data-lang]").addEventListener("change", (e) => { data.lang = e.target.value; renderForm(); changed(); });
   root.querySelectorAll("[data-sample]").forEach((b) =>
     b.addEventListener("click", () => {
       if (hasContent() && !confirm(tr("Dein aktueller Lebenslauf wird durch das Beispiel ersetzt. Fortfahren?"))) return;
