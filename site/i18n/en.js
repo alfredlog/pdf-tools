@@ -3,6 +3,7 @@ module.exports = {
   ui: {
     ...require("./en-slides").ui,
     ...require("./en-workflow").ui,
+    ...require("./en-cvform").ui,
     ...require("./en-hub"),
     ...require("./en-cvui"),
     ...require("./en-form").ui,
@@ -116,6 +117,7 @@ module.exports = {
   js: {
     ...require("./en-slides").js,
     ...require("./en-workflow").js,
+    ...require("./en-cvform").js,
     ...require("./en-cvjs"),
     ...require("./en-form").js,
     ...require("./en-invoice").js,

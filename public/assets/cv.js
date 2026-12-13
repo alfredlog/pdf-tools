@@ -44,10 +44,8 @@
       { type: "summary", text: "" },
       { type: "experience", items: [{}] },
       { type: "education", items: [{}] },
-      { type: "projects", items: [] },
       { type: "skills", items: [{}, {}] },
       { type: "languages", items: [{}, {}] },
-      { type: "extra", title: "", text: "" },
     ],
   });
 
@@ -244,7 +242,7 @@
     if (key === "person") return data.person.name && data.person.email ? "✓" : "";
     const sec = data.sections[+key.replace(/^\D+/, "")];
     if (!sec) return "";
-    if (sec.hidden) return "ausgeblendet";
+    if (sec.hidden) return tr("ausgeblendet");
     if (sec.type === "summary" || sec.type === "extra") return (sec.text || "").trim() ? "✓" : "";
     const n = (sec.items || []).filter((i) => i.title || i.org || i.label || i.value).length;
     return n ? String(n) : "";
@@ -261,28 +259,157 @@
       c.classList.toggle("is-collapsed", !isOpen);
       const tog = h("button", { type: "button", class: "cv-card__toggle", "aria-expanded": String(isOpen), "aria-label": (isOpen ? tr("Zuklappen: ") : tr("Aufklappen: ")) + title, onclick: () => toggleCard(key) }, isOpen ? "▾" : "▸");
       head.prepend(tog);
-      const h3 = head.querySelector("h3");
-      if (h3) h3.addEventListener("click", () => toggleCard(key));
-      if (st) head.append(h("span", { class: "cv-card__status" + (st === "✓" ? " is-done" : "") }, st));
+      // Klick auf die ganze Kopfzeile klappt auf/zu – außer auf das Überschriftenfeld und das ⋯-Menü
+      head.addEventListener("click", (e) => {
+        if (e.target.closest(".cv-menu, .cv-card__toggle") || (e.target.matches(".cv-title") && isOpen)) return;
+        toggleCard(key);
+      });
+      if (st) head.insertBefore(h("span", { class: "cv-card__status" + (st === "✓" ? " is-done" : "") }, st), head.querySelector(".cv-menu"));
       jump.append(h("button", { type: "button", class: "cv-chip" + (st ? " is-done" : ""), onclick: () => openCard(key) }, title, st ? h("small", {}, st) : null));
     });
   }
+  // Akkordeon: immer nur EIN Abschnitt offen – so bleibt das Formular kurz, man scrollt nicht endlos
   function toggleCard(key) {
-    open.has(key) ? open.delete(key) : open.add(key);
+    open = open.has(key) ? new Set() : new Set([key]);
     keepOpen();
     renderForm();
+    const c = $(`[data-key="${key}"]`);
+    if (c && open.has(key)) c.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   function openCard(key, focusSel) {
     setStep("content");
-    open.add(key);
+    open = new Set([key]);
     keepOpen();
     renderForm();
     const c = $(`[data-key="${key}"]`);
     if (c) {
       c.scrollIntoView({ behavior: "smooth", block: "start" });
-      const f = focusSel ? c.querySelector(focusSel) : c.querySelector("input:not([type=checkbox]):not([type=file]), textarea");
+      const f = focusSel ? c.querySelector(focusSel) : c.querySelector("input:not([type=checkbox]):not([type=file]):not(.cv-title), textarea");
       if (f) setTimeout(() => f.focus({ preventScroll: true }), 350);
     }
+  }
+
+  // Einträge (Stationen) als Karten: zugeklappt eine Zeile „Position · Firma · Zeitraum“, offen das Formular.
+  // Es ist immer höchstens ein Eintrag offen.
+  let openEntry = "";
+  const entryKey = (si, ii) => `${si}:${ii}`;
+
+  // „⋯“-Menü statt vieler kleiner Knöpfe (verschieben, duplizieren, löschen …)
+  function menu(label, items) {
+    const d = h("details", { class: "cv-menu" }, h("summary", { class: "cv-menu__btn", "aria-label": label, title: label }, "⋯"));
+    const list = h("div", { class: "cv-menu__list", role: "menu" });
+    for (const it of items.filter(Boolean)) {
+      list.append(
+        h("button", { type: "button", role: "menuitem", class: it.danger ? "is-danger" : "", disabled: it.disabled || false, onclick: (e) => { e.stopPropagation(); d.open = false; it.run(); } }, it.label)
+      );
+    }
+    d.append(list);
+    d.addEventListener("toggle", () => {
+      if (d.open) root.querySelectorAll(".cv-menu[open]").forEach((x) => x !== d && (x.open = false));
+    });
+    return d;
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".cv-menu")) root.querySelectorAll(".cv-menu[open]").forEach((x) => (x.open = false));
+  });
+
+  const sectionTitle = (sec) => (sec.title || "").trim() || secName(sec.type);
+  const span = (it) => {
+    const to = it.current ? tr("heute") : it.to || "";
+    return [it.from, to].filter(Boolean).join(" – ");
+  };
+
+  // ---------------------------------------------------------------- „Mit KI formulieren“ direkt am Feld
+  // Die Person schreibt Stichwörter ins Feld (z. B. „Kasse, Kunden beraten, Inventur“), die KI macht daraus
+  // Stichpunkte – mit Position, Firma und Zeitraum als Kontext. Vorschlag erst ansehen, dann übernehmen.
+  function aiWrite(kind, obj, key, ctx = {}) {
+    const box = h("div", { class: "cv-aiwrite" });
+    let variant = 0;
+    let keywords = "";
+    const btn = h("button", { type: "button", class: "cv-aiwrite__btn" }, "✨ " + tr("Mit KI formulieren"));
+    const hint = h("span", { class: "cv-aiwrite__hint" }, kind === "summary" ? tr("Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.") : tr("Erst Stichwörter eintippen, z. B. „Kasse, Kunden beraten, Inventur“."));
+    const out = h("div", { class: "cv-aiwrite__out", hidden: true });
+    const run = async () => {
+      if (variant === 0) keywords = obj[key] || "";
+      btn.disabled = true;
+      out.hidden = false;
+      out.textContent = "";
+      out.append(h("p", { class: "cv-aiwrite__busy" }, tr("Wird formuliert …")));
+      try {
+        const j = await aiPost("/api/ai/cv-write", {
+          kind,
+          keywords,
+          lang: data.lang || "de",
+          variant,
+          headline: data.person.headline || "",
+          cvText: kind === "summary" ? cvText() : "",
+          ...ctx,
+        });
+        const sugg = j.text || "";
+        out.textContent = "";
+        const pre = h("div", { class: "cv-aiwrite__text" });
+        sugg.split("\n").forEach((line) => pre.append(h("p", {}, line.replace(/\[([^\]]+)\]/g, "[$1]"))));
+        out.append(
+          h("p", { class: "cv-aiwrite__label" }, tr("Vorschlag")),
+          pre,
+          /\[[^\]]+\]/.test(sugg) ? h("p", { class: "cv-aiwrite__note" }, tr("Ersetze die Angaben in [eckigen Klammern] durch deine echten Zahlen – oder lösche sie.")) : null,
+          h("div", { class: "cv-aiwrite__actions" },
+            h("button", { type: "button", class: "btn btn--primary btn--sm", onclick: () => { obj[key] = sugg; out.hidden = true; renderForm(); changed(); } }, tr("Übernehmen")),
+            h("button", { type: "button", class: "btn btn--ghost btn--sm", onclick: () => { variant += 1; run(); } }, tr("Anders formulieren")),
+            h("button", { type: "button", class: "btn btn--link btn--sm", onclick: () => { out.hidden = true; } }, tr("Verwerfen"))
+          )
+        );
+      } catch (e) {
+        out.textContent = "";
+        out.append(h("p", { class: "form-error" }, e.message || tr("Die KI-Anfrage ist fehlgeschlagen.")));
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener("click", () => {
+      variant = 0;
+      run();
+    });
+    box.append(h("div", { class: "cv-aiwrite__row" }, btn, hint), out);
+    return box;
+  }
+
+  // Abschnitte, die man über „+ Weitere Abschnitte“ hinzufügen kann
+  const MORE_SECTIONS = () => [
+    { type: "projects", label: secName("projects") },
+    { type: "extra", label: tr("Zertifikate"), title: tr("Zertifikate") },
+    { type: "extra", label: tr("Ehrenamt"), title: tr("Ehrenamt") },
+    { type: "extra", label: tr("Interessen"), title: tr("Interessen") },
+    { type: "extra", label: tr("Publikationen"), title: tr("Publikationen") },
+    { type: "extra", label: tr("Führerschein"), title: tr("Führerschein") },
+    { type: "extra", label: tr("Eigener Abschnitt …"), title: "" },
+  ];
+  function addSection(def) {
+    if (def.type === "projects" && data.sections.some((x) => x.type === "projects")) {
+      const si = data.sections.findIndex((x) => x.type === "projects");
+      data.sections[si].hidden = false;
+      openCard(data.sections[si].type + si);
+      return;
+    }
+    const sec = def.type === "projects" ? { type: "projects", items: [{}] } : { type: "extra", title: def.title || "", text: "" };
+    // Projekte vor „Kenntnisse“ einordnen, weitere Abschnitte ans Ende
+    let at = data.sections.length;
+    if (def.type === "projects") {
+      const k = data.sections.findIndex((x) => x.type === "skills");
+      if (k >= 0) at = k;
+    }
+    data.sections.splice(at, 0, sec);
+    if (def.type === "projects") openEntry = entryKey(at, 0);
+    changed();
+    openCard(sec.type + at, def.title === "" ? ".cv-title" : null);
+  }
+  function removeSection(si) {
+    const sec = data.sections[si];
+    const filled = sec.type === "extra" ? (sec.text || "").trim() : (sec.items || []).some((i) => i.title || i.org || i.text);
+    if (filled && !confirm(tr("Abschnitt „{s}“ mit allen Angaben entfernen?", { s: sectionTitle(sec) }))) return;
+    data.sections.splice(si, 1);
+    renderForm();
+    changed();
   }
 
   function renderForm() {
@@ -310,93 +437,131 @@
     form.append(
       h("section", { class: "cv-card", "data-key": "person" },
         h("div", { class: "cv-card__head" }, h("h3", {}, tr("Persönliche Daten"))),
-        h("div", { class: "cv-grid" },
-          field(tr("Vor- und Nachname"), p, "name", { placeholder: "Max Mustermann" }),
-          field(tr("Wunschposition / Titel"), p, "headline", { placeholder: tr("z. B. Werkstudent Data Science") }),
-          field(tr("E-Mail"), p, "email", { type: "email", placeholder: "vorname.nachname@…" }),
-          field(tr("Telefon"), p, "phone", { type: "tel", placeholder: "+49 …" }),
-          field(tr("Wohnort"), p, "location", { placeholder: tr("z. B. Darmstadt") }),
-          field(tr("Links (eine pro Zeile)"), p, "links", { textarea: true, rows: 2, placeholder: "linkedin.com/in/…\ngithub.com/…" })
-        ),
-        photoBox
+        h("div", { class: "cv-card__body" },
+          h("div", { class: "cv-grid" },
+            field(tr("Vor- und Nachname"), p, "name", { placeholder: "Max Mustermann" }),
+            field(tr("Wunschposition / Titel"), p, "headline", { placeholder: tr("z. B. Werkstudent Data Science") }),
+            field(tr("E-Mail"), p, "email", { type: "email", placeholder: "vorname.nachname@…" }),
+            field(tr("Telefon"), p, "phone", { type: "tel", placeholder: "+49 …" }),
+            field(tr("Wohnort"), p, "location", { placeholder: tr("z. B. Darmstadt") }),
+            field(tr("Links (eine pro Zeile)"), p, "links", { textarea: true, rows: 2, placeholder: "linkedin.com/in/…\ngithub.com/…" })
+          ),
+          photoBox
+        )
       )
     );
 
     // Abschnitte
     data.sections.forEach((sec, si) => {
       const name = secName(sec.type);
+      const optional = sec.type === "projects" || sec.type === "extra";
       const head = h("div", { class: "cv-card__head" },
-        h("input", { class: "cv-title", value: sec.title || "", placeholder: name, "aria-label": tr("Überschrift des Abschnitts"), oninput: (e) => { sec.title = e.target.value; changed(); } }),
-        iconBtn(tr("Abschnitt nach oben"), "↑", () => move(data.sections, si, -1)),
-        iconBtn(tr("Abschnitt nach unten"), "↓", () => move(data.sections, si, 1)),
-        iconBtn(sec.hidden ? tr("Abschnitt einblenden") : tr("Abschnitt ausblenden"), sec.hidden ? tr("Einblenden") : tr("Ausblenden"), () => { sec.hidden = !sec.hidden; renderForm(); changed(); }, "cv-ibtn--text")
+        h("input", { class: "cv-title", value: sec.title || "", placeholder: sec.type === "extra" ? tr("Überschrift, z. B. Ehrenamt") : name, "aria-label": tr("Überschrift des Abschnitts"), oninput: (e) => { sec.title = e.target.value; changed(); } }),
+        menu(tr("Abschnitt: weitere Aktionen"), [
+          { label: "↑ " + tr("Abschnitt nach oben"), disabled: si === 0, run: () => move(data.sections, si, -1) },
+          { label: "↓ " + tr("Abschnitt nach unten"), disabled: si === data.sections.length - 1, run: () => move(data.sections, si, 1) },
+          { label: sec.hidden ? tr("Im PDF wieder anzeigen") : tr("Im PDF ausblenden"), run: () => { sec.hidden = !sec.hidden; renderForm(); changed(); } },
+          optional ? { label: tr("Abschnitt entfernen"), danger: true, run: () => removeSection(si) } : null,
+        ])
       );
-      const card = h("section", { class: "cv-card" + (sec.hidden ? " is-hidden" : ""), "data-key": sec.type + si }, head);
+      const body = h("div", { class: "cv-card__body" });
+      const card = h("section", { class: "cv-card" + (sec.hidden ? " is-hidden" : ""), "data-key": sec.type + si }, head, body);
+      if (sec.hidden) body.append(h("p", { class: "cv-card__note" }, tr("Dieser Abschnitt erscheint nicht im PDF.")));
       if (sec.type === "summary" || sec.type === "extra") {
-        card.append(field(sec.type === "summary" ? tr("2–4 Sätze: Wer bist du, was kannst du, was suchst du?") : tr("Ehrenamt, Interessen, Führerschein …"), sec, "text", { textarea: true, rows: 4, wide: true }));
+        body.append(field(sec.type === "summary" ? tr("2–4 Sätze: Wer bist du, was kannst du, was suchst du?") : tr("Inhalt (eine Zeile pro Punkt)"), sec, "text", { textarea: true, rows: 4, wide: true }));
+        body.append(aiWrite(sec.type, sec, "text", { section: sectionTitle(sec) }));
       } else if (sec.type === "skills" || sec.type === "languages") {
         const [l1, l2] = PAIR_LABELS[sec.type];
         sec.items.forEach((it, ii) => {
-          card.append(h("div", { class: "cv-pair" }, field(l1, it, "label"), field(l2, it, "value"), iconBtn(tr("Zeile löschen"), "×", () => { sec.items.splice(ii, 1); renderForm(); changed(); }, "cv-ibtn--del")));
+          body.append(h("div", { class: "cv-pair" }, field(l1, it, "label"), field(l2, it, "value"), iconBtn(tr("Zeile löschen"), "×", () => { sec.items.splice(ii, 1); renderForm(); changed(); }, "cv-ibtn--del")));
         });
-        card.append(h("button", { type: "button", class: "btn btn--link", onclick: () => { sec.items.push({}); renderForm(); } }, tr("+ Zeile hinzufügen")));
+        body.append(h("button", { type: "button", class: "cv-add", onclick: () => { sec.items.push({}); renderForm(); } }, tr("+ {s} hinzufügen", { s: sec.type === "skills" ? tr("Kenntnis") : tr("Sprache") })));
       } else {
         const L = ENTRY_LABELS[sec.type];
         sec.items.forEach((it, ii) => {
-          const current = h("input", { type: "checkbox" });
-          current.checked = !!it.current;
-          current.addEventListener("change", () => { it.current = current.checked; to.querySelector("input").disabled = current.checked; changed(); });
-          const to = field(tr("Bis"), it, "to", { placeholder: tr("MM/JJJJ") });
-          const from = field(tr("Von"), it, "from", { placeholder: tr("MM/JJJJ") });
-          // beim Verlassen des Feldes: Datum vereinheitlichen, „heute“ → Häkchen „bis heute“
-          for (const [box, key] of [[from, "from"], [to, "to"]]) {
-            const inp = box.querySelector("input");
-            inp.addEventListener("change", () => {
-              const range = splitRange(inp.value);
-              if (range) {
-                // beide Daten in ein Feld geschrieben → auf „Von“ und „Bis“ verteilen
-                [it.from, it.to, it.current] = range;
-                renderForm();
+          const k = entryKey(si, ii);
+          const isOpen = openEntry === k || (sec.items.length === 1 && !it.title && !it.org);
+          const summaryLine = [it.title, it.org].filter(Boolean).join(" · ") || tr("Neuer Eintrag");
+          const entryMenu = menu(tr("Eintrag: weitere Aktionen"), [
+            { label: "↑ " + tr("Nach oben"), disabled: ii === 0, run: () => { move(sec.items, ii, -1); } },
+            { label: "↓ " + tr("Nach unten"), disabled: ii === sec.items.length - 1, run: () => { move(sec.items, ii, 1); } },
+            { label: tr("Duplizieren"), run: () => { sec.items.splice(ii + 1, 0, JSON.parse(JSON.stringify(it))); openEntry = entryKey(si, ii + 1); renderForm(); changed(); } },
+            { label: tr("Eintrag löschen"), danger: true, run: () => { if ((it.title || it.org || it.text) && !confirm(tr("„{s}“ löschen?", { s: summaryLine }))) return; sec.items.splice(ii, 1); openEntry = ""; renderForm(); changed(); } },
+          ]);
+          const top = h("div", { class: "cv-entry__top", role: "button", tabindex: "0", "aria-expanded": String(isOpen),
+            onclick: (e) => { if (e.target.closest(".cv-menu")) return; openEntry = isOpen ? "" : k; renderForm(); },
+            onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest(".cv-menu")) { e.preventDefault(); openEntry = isOpen ? "" : k; renderForm(); } } },
+            h("span", { class: "cv-entry__chev", "aria-hidden": "true" }, isOpen ? "▾" : "▸"),
+            h("span", { class: "cv-entry__sum" }, h("b", {}, summaryLine), span(it) ? h("small", {}, span(it)) : null),
+            entryMenu
+          );
+          const entry = h("div", { class: "cv-entry" + (isOpen ? " is-open" : ""), "data-entry": k }, top);
+          if (isOpen) {
+            const current = h("input", { type: "checkbox" });
+            current.checked = !!it.current;
+            current.addEventListener("change", () => { it.current = current.checked; to.querySelector("input").disabled = current.checked; changed(); });
+            const to = field(tr("Bis"), it, "to", { placeholder: tr("MM/JJJJ") });
+            const from = field(tr("Von"), it, "from", { placeholder: tr("MM/JJJJ") });
+            // beim Verlassen des Feldes: Datum vereinheitlichen, „heute“ → Häkchen „bis heute“
+            for (const [box, key] of [[from, "from"], [to, "to"]]) {
+              const inp = box.querySelector("input");
+              inp.addEventListener("change", () => {
+                const range = splitRange(inp.value);
+                if (range) {
+                  [it.from, it.to, it.current] = range;
+                  renderForm();
+                  changed();
+                  return;
+                }
+                if (key === "to" && isNow(inp.value)) {
+                  it.to = "";
+                  it.current = true;
+                  current.checked = true;
+                  inp.value = "";
+                  inp.disabled = true;
+                } else {
+                  it[key] = normalizeDate(inp.value);
+                  inp.value = it[key];
+                }
+                inp.classList.toggle("is-bad", !!it[key] && !DATE_OK.test(it[key]));
                 changed();
-                return;
-              }
-              if (key === "to" && isNow(inp.value)) {
-                it.to = "";
-                it.current = true;
-                current.checked = true;
-                inp.value = "";
-                inp.disabled = true;
-              } else {
-                it[key] = normalizeDate(inp.value);
-                inp.value = it[key];
-              }
+              });
               inp.classList.toggle("is-bad", !!it[key] && !DATE_OK.test(it[key]));
-              changed();
-            });
-            inp.classList.toggle("is-bad", !!it[key] && !DATE_OK.test(it[key]));
-          }
-          to.querySelector("input").disabled = !!it.current;
-          card.append(
-            h("div", { class: "cv-entry" },
-              h("div", { class: "cv-entry__tools" },
-                iconBtn(tr("Eintrag nach oben"), "↑", () => move(sec.items, ii, -1)),
-                iconBtn(tr("Eintrag nach unten"), "↓", () => move(sec.items, ii, 1)),
-                iconBtn(tr("Eintrag löschen"), "×", () => { sec.items.splice(ii, 1); renderForm(); changed(); }, "cv-ibtn--del")
-              ),
+            }
+            to.querySelector("input").disabled = !!it.current;
+            const fTitle = field(L.title, it, "title");
+            const fOrg = field(L.org, it, "org");
+            // Kopfzeile der Karte beim Tippen mitführen („Kassierer · REWE“)
+            const sumB = top.querySelector(".cv-entry__sum b");
+            for (const f of [fTitle, fOrg]) f.querySelector("input").addEventListener("input", () => (sumB.textContent = [it.title, it.org].filter(Boolean).join(" · ") || tr("Neuer Eintrag")));
+            entry.append(
               h("div", { class: "cv-grid" },
-                field(L.title, it, "title"),
-                field(L.org, it, "org"),
+                fTitle,
+                fOrg,
                 L.place ? field(L.place, it, "place") : null,
                 h("div", { class: "cv-dates" }, from, to, h("label", { class: "cv-check" }, current, tr(" bis heute"))),
-                field(L.text, it, "text", { textarea: true, rows: 3, wide: true, placeholder: sec.type === "education" ? "" : tr("- Was hast du erreicht? Mit Zahlen, wenn möglich") })
-              )
-            )
-          );
+                field(L.text, it, "text", { textarea: true, rows: 4, wide: true, placeholder: sec.type === "education" ? tr("Stichwörter, z. B. Schwerpunkt Data Science, Note 1,7") : tr("Stichwörter genügen, z. B. „Kasse, Kunden beraten, Inventur“ – dann ✨ Mit KI formulieren") })
+              ),
+              aiWrite(sec.type, it, "text", { title: it.title || "", org: it.org || "", from: it.from || "", to: it.current ? "heute" : it.to || "" })
+            );
+          }
+          body.append(entry);
         });
-        card.append(h("button", { type: "button", class: "btn btn--link", onclick: () => { sec.items.push({}); renderForm(); } }, tr("+ Eintrag hinzufügen")));
+        body.append(h("button", { type: "button", class: "cv-add", onclick: () => { sec.items.push({}); openEntry = entryKey(si, sec.items.length - 1); renderForm(); } }, tr("+ {s} hinzufügen", { s: sectionTitle(sec) })));
       }
       form.append(card);
     });
+
+    // weitere Abschnitte (Projekte, Zertifikate, Ehrenamt …) erst auf Wunsch – leere Abschnitte stören nur
+    const hasProjects = data.sections.some((x) => x.type === "projects");
+    form.append(
+      h("div", { class: "cv-more" },
+        menu(tr("Weitere Abschnitte"), MORE_SECTIONS().filter((d) => !(d.type === "projects" && hasProjects)).map((d) => ({ label: d.label, run: () => addSection(d) })))
+      )
+    );
+    const moreSum = form.querySelector(".cv-more .cv-menu__btn");
+    moreSum.textContent = tr("+ Weitere Abschnitte");
+    moreSum.classList.add("cv-more__btn");
 
     decorateCards();
 
@@ -664,6 +829,8 @@
       if (!res.ok) throw new Error(j.error || tr("Die Datei konnte nicht gelesen werden."));
       // Design, Farbe und Foto bleiben wie eingestellt – nur die Inhalte kommen aus der Datei
       data = { ...empty(), ...j.data, template: data.template, accent: data.accent, photo: j.data.photo || data.photo };
+      // leere Projekte / leere weitere Abschnitte nicht anzeigen (Überschriften aus dem Original bleiben erhalten)
+      data.sections = data.sections.filter((x) => !(x.type === "projects" && !(x.items || []).length) && !(x.type === "extra" && !(x.text || "").trim()));
       open = new Set(["person", "summary0", "experience1"]);
       keepOpen();
       renderForm();

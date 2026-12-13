@@ -235,7 +235,8 @@ const CV_IMPORT_PROMPT = `Du überträgst einen bestehenden Lebenslauf in ein Fo
  "projects":[{"title":"","org":"","from":"","to":"","text":""}],
  "skills":[{"label":"","value":""}],
  "languages":[{"label":"","value":""}],
- "extra":{"title":"","text":""}}
+ "titles":{"summary":"","experience":"","education":"","projects":"","skills":"","languages":""},
+ "extra":[{"title":"","text":""}]}
 Regeln:
 - Übernimm ausschließlich, was im Lebenslauf steht. Erfinde, ergänze oder verbessere nichts. Lass Felder leer, wenn die Angabe fehlt.
 - Übernimm Texte wörtlich; repariere nur Zeilenumbrüche und Silbentrennung, die durch das Auslesen der PDF entstanden sind.
@@ -247,7 +248,8 @@ Regeln:
 - text: Aufgaben und Erfolge als Stichpunkte, jede Zeile beginnt mit "- ".
 - skills: Gruppen wie {"label":"Programmierung","value":"Python, SQL"}. Ohne Gruppen: label leer.
 - languages: {"label":"Deutsch","value":"C1"}.
-- extra: Ehrenamt, Interessen, Führerschein, Publikationen usw. – mit passender Überschrift.
+- titles: die Überschrift, die der Abschnitt im Original trägt, wörtlich (z. B. "Praktische Erfahrung", "Studium", "IT-Kenntnisse", "Work History"). Leer lassen, wenn es den Abschnitt nicht gibt.
+- extra: jeder weitere Abschnitt des Originals einzeln, mit seiner Original-Überschrift als title (z. B. {"title":"Zertifikate",…}, {"title":"Ehrenamt",…}, {"title":"Interessen",…}, {"title":"Führerschein",…}). Inhalt als Text, Stichpunkte mit "- ".
 - Reihenfolge der Einträge wie im Original (meist neueste zuerst).
 - lang: Sprache des Lebenslaufs.`;
 
@@ -304,22 +306,40 @@ function normalizeCv(j) {
   const list = (a, fn, n = 30) => (Array.isArray(a) ? a.filter((x) => x && typeof x === "object").slice(0, n).map(fn) : []);
   const pair = (e) => ({ label: str(e.label, 120), value: str(e.value, 600) });
   const p = j.person || {};
-  const extra = j.extra && typeof j.extra === "object" ? j.extra : {};
+  // weitere Abschnitte: neu als Liste (jeder mit eigener Überschrift), alt als ein Objekt
+  const extras = (Array.isArray(j.extra) ? j.extra : j.extra && typeof j.extra === "object" ? [j.extra] : [])
+    .filter((x) => x && typeof x === "object" && str(x.text, 3000).trim())
+    .slice(0, 8);
+  // Original-Überschrift übernehmen – außer sie ist ohnehin unsere Standard-Überschrift (dann bleibt das Feld
+  // leer, damit sie beim Wechsel der Sprache mit übersetzt wird)
+  const t = j.titles && typeof j.titles === "object" ? j.titles : {};
+  const title = (type) => {
+    const v = str(t[type], 120).trim();
+    return v && !(STD_TITLES[type] || []).includes(v.toLowerCase()) ? v : "";
+  };
   return {
     v: 1,
     lang: ["en", "fr"].includes(j.lang) ? j.lang : "de",
     person: { name: str(p.name, 120), headline: str(p.headline, 200), email: str(p.email, 200), phone: str(p.phone, 60), location: str(p.location, 120), links: str(p.links, 600) },
     sections: [
-      { type: "summary", text: str(j.summary, 3000) },
-      { type: "experience", items: list(j.experience, entry) },
-      { type: "education", items: list(j.education, entry) },
-      { type: "projects", items: list(j.projects, entry) },
-      { type: "skills", items: list(j.skills, pair) },
-      { type: "languages", items: list(j.languages, pair) },
-      { type: "extra", title: str(extra.title, 120), text: str(extra.text, 3000) },
+      { type: "summary", title: title("summary"), text: str(j.summary, 3000) },
+      { type: "experience", title: title("experience"), items: list(j.experience, entry) },
+      { type: "education", title: title("education"), items: list(j.education, entry) },
+      { type: "projects", title: title("projects"), items: list(j.projects, entry) },
+      { type: "skills", title: title("skills"), items: list(j.skills, pair) },
+      { type: "languages", title: title("languages"), items: list(j.languages, pair) },
+      ...(extras.length ? extras : [{}]).map((x) => ({ type: "extra", title: str(x.title, 120), text: str(x.text, 3000) })),
     ],
   };
 }
+const STD_TITLES = {
+  summary: ["profil", "profile", "kurzprofil", "summary"],
+  experience: ["berufserfahrung", "experience", "work experience", "expérience professionnelle", "expérience"],
+  education: ["ausbildung", "education", "formation", "bildung"],
+  projects: ["projekte", "projects", "projets"],
+  skills: ["kenntnisse", "skills", "compétences"],
+  languages: ["sprachen", "languages", "langues", "sprachkenntnisse"],
+};
 
 
 // ------------------------------------------------------------------ Rechnungs-Import
@@ -1005,12 +1025,51 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
             { role: "system", content: `Schreibe für diesen Lebenslauf ein Kurzprofil auf ${lang}: 2 bis 4 Sätze, 250 bis 450 Zeichen, ohne Ich-Floskeln wie „Ich bin ein motivierter …“. Inhalt: aktuelle Rolle oder Studium, wichtigste Erfahrungen und Kenntnisse, was gesucht wird (nur falls aus dem Lebenslauf erkennbar). ${NO_INVENT} Antworte nur mit JSON: {"text":"…"}` },
             { role: "user", content: cvText },
           ],
-          { json: true, maxTokens: 600 }
+          { json: true, maxTokens: 600, strong: true }
         )
       );
       const text = str(out.text, 900);
       const known = new Set(numbersOf(cvText));
       if (!text || !numbersOf(text).every((n) => known.has(n))) throw new ApiError("Der Vorschlag war nicht verwendbar. Bitte versuche es noch einmal.", 502);
+      res.json({ text });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // „Mit KI formulieren“ direkt am Feld: aus Stichwörtern (oder einem Rohtext) einer Station werden
+  // Stichpunkte – nur mit dem, was die Person angegeben hat. Starkes Modell (AI_MODEL_STRONG).
+  r.post("/cv-write", ready, cvLimiter, cvJson, async (req, res, next) => {
+    try {
+      const b = req.body || {};
+      const kind = ["experience", "education", "projects", "summary", "extra"].includes(b.kind) ? b.kind : "experience";
+      const keywords = str(b.keywords, 2000).trim();
+      const ctx = { title: str(b.title, 200), org: str(b.org, 200), from: str(b.from, 20), to: str(b.to, 20), headline: str(b.headline, 200), section: str(b.section, 120) };
+      if (keywords.length < 3 && kind !== "summary") throw new ApiError("Schreib zuerst ein paar Stichwörter ins Feld – z. B. „Kasse, Kunden beraten, Inventur“.");
+      const lang = { de: "Deutsch", en: "Englisch", fr: "Französisch" }[b.lang] || "Deutsch";
+      const variant = Number(b.variant) > 0 ? `\nDies ist Variante ${Number(b.variant) + 1}: formuliere deutlich anders als eine naheliegende erste Fassung (andere Verben, andere Reihenfolge).` : "";
+      const task = {
+        experience: "Formuliere 3 bis 5 Stichpunkte für diese Station im Lebenslauf (Aufgaben und Erfolge).",
+        projects: "Formuliere 2 bis 4 Stichpunkte für dieses Projekt im Lebenslauf (was gemacht, womit, Ergebnis).",
+        education: "Formuliere 1 bis 3 kurze Stichpunkte für diesen Ausbildungs- oder Studienabschnitt (Schwerpunkte, Abschlussarbeit, Note – nur was angegeben ist).",
+        extra: `Formuliere den Inhalt des Abschnitts „${ctx.section || "Weitere Angaben"}“ als kurze, saubere Stichpunkte.`,
+        summary: "Formuliere ein Kurzprofil mit 2 bis 4 Sätzen (250 bis 450 Zeichen) als Fließtext.",
+      }[kind];
+      const sys = `Du hilfst beim Schreiben eines Lebenslaufs auf ${lang}. ${task}
+Regeln:
+- Nutze NUR die Angaben der Person (Stichwörter, Position, Firma, Lebenslauf-Auszug). Erfinde keine Tätigkeiten, Werkzeuge, Kenntnisse, Kunden, Zahlen oder Erfolge.
+- Wo eine Zahl die Aussage stärker machen würde, die Person aber keine genannt hat, setze einen Platzhalter in eckigen Klammern, z. B. „[Anzahl] Kundinnen und Kunden pro Schicht“ – höchstens ein Platzhalter.
+- Ton passend zur Stelle: ein Minijob oder Nebenjob wird sachlich und bodenständig beschrieben, nicht wie eine Führungsposition. Keine Floskeln („hochmotiviert“, „Teamplayer“), keine Ich-Form.
+- Starke, konkrete Verben. Bei Stichpunkten beginnt jede Zeile mit "- ". Keine Emojis.
+- Übliche Fachbegriffe der Branche auf ${lang} verwenden (gut für ATS).${variant}
+Antworte nur mit JSON: {"text":"…"}`;
+      const user = JSON.stringify({ position: ctx.title, organisation: ctx.org, zeitraum: [ctx.from, ctx.to].filter(Boolean).join(" – "), wunschposition: ctx.headline, stichwoerter: keywords, lebenslauf_auszug: str(b.cvText, 6000) });
+      const out = parseJson(await chat([{ role: "system", content: sys }, { role: "user", content: user }], { json: true, maxTokens: 700, strong: true }));
+      let text = str(out.text, 1500).trim();
+      // Sicherheitsnetz: keine Zahlen, die die Person nicht selbst angegeben hat (Platzhalter in [ ] sind erlaubt)
+      const known = new Set(numbersOf(user));
+      if (!text || !numbersOf(text.replace(/\[[^\]]*\]/g, "")).every((n) => known.has(n))) throw new ApiError("Der Vorschlag war nicht verwendbar. Bitte versuche es noch einmal.", 502);
+      if (kind !== "summary") text = text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => "- " + l.replace(/^[-•–*]\s*/, "")).join("\n");
       res.json({ text });
     } catch (e) {
       next(e);
@@ -1023,7 +1082,7 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const items = cleanItems(req.body.items);
       checkSize(items);
       const lang = { de: "Deutsche", en: "Englische", fr: "Französische" }[req.body.lang] || "Englische";
-      const out = parseJson(await chat([{ role: "system", content: CV_TRANSLATE_PROMPT(lang) }, { role: "user", content: JSON.stringify({ items }) }], { json: true, maxTokens: 8000 }));
+      const out = parseJson(await chat([{ role: "system", content: CV_TRANSLATE_PROMPT(lang) }, { role: "user", content: JSON.stringify({ items }) }], { json: true, maxTokens: 8000, strong: true }));
       const ids = new Set(items.map((i) => i.id));
       res.json({ items: (Array.isArray(out.items) ? out.items : []).filter((o) => o && ids.has(o.id) && typeof o.text === "string").map((o) => ({ id: o.id, text: o.text.slice(0, 3000) })) });
     } catch (e) {

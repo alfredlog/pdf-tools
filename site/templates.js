@@ -866,8 +866,12 @@ function cvWorkspace(t) {
           <div class="cv-pane" data-pane="content">
             <div class="cv-toolbar">
               <label class="btn btn--ghost btn--sm">${T("Lebenslauf importieren")}<input ${file}></label>
-              <button type="button" class="btn btn--ghost btn--sm" data-sample>${T("Beispiel laden")}</button>
-              <button type="button" class="btn btn--link" data-new>${T("Neu beginnen")}</button>
+              <details class="cv-menu cv-menu--tool"><summary class="cv-menu__btn" aria-label="${T("Weitere Aktionen")}" title="${T("Weitere Aktionen")}">⋯</summary>
+                <div class="cv-menu__list" role="menu">
+                  <button type="button" role="menuitem" data-sample>${T("Beispiel laden")}</button>
+                  <button type="button" role="menuitem" class="is-danger" data-new>${T("Neu beginnen")}</button>
+                </div>
+              </details>
             </div>
             <div class="cv-jump" data-jump></div>
             <div class="cv-form" data-form></div>
