@@ -4,6 +4,8 @@ module.exports = {
   "Weitere Aktionen": "More actions"
 },
   js: {
+  "Mit Stichwörtern wird es genauer – leer gibt es einen allgemeinen Vorschlag.": "Keywords make it more precise – empty gives a general suggestion.",
+  "Allgemeiner Vorschlag für diese Position – übernimm nur, was auf dich zutrifft. Mit eigenen Stichwörtern wird er genauer.": "General suggestion for this position – only keep what applies to you. Your own keywords make it more precise.",
   "heute": "today",
   "Mit KI formulieren": "Write with AI",
   "Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.": "Keywords, or leave empty – the AI uses your CV.",

@@ -327,7 +327,7 @@
     let variant = 0;
     let keywords = "";
     const btn = h("button", { type: "button", class: "cv-aiwrite__btn" }, "✨ " + tr("Mit KI formulieren"));
-    const hint = h("span", { class: "cv-aiwrite__hint" }, kind === "summary" ? tr("Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.") : tr("Erst Stichwörter eintippen, z. B. „Kasse, Kunden beraten, Inventur“."));
+    const hint = h("span", { class: "cv-aiwrite__hint" }, kind === "summary" ? tr("Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.") : tr("Mit Stichwörtern wird es genauer – leer gibt es einen allgemeinen Vorschlag."));
     const out = h("div", { class: "cv-aiwrite__out", hidden: true });
     const run = async () => {
       if (variant === 0) keywords = obj[key] || "";
@@ -352,6 +352,7 @@
         out.append(
           h("p", { class: "cv-aiwrite__label" }, tr("Vorschlag")),
           pre,
+          j.general ? h("p", { class: "cv-aiwrite__note" }, tr("Allgemeiner Vorschlag für diese Position – übernimm nur, was auf dich zutrifft. Mit eigenen Stichwörtern wird er genauer.")) : null,
           /\[[^\]]+\]/.test(sugg) ? h("p", { class: "cv-aiwrite__note" }, tr("Ersetze die Angaben in [eckigen Klammern] durch deine echten Zahlen – oder lösche sie.")) : null,
           h("div", { class: "cv-aiwrite__actions" },
             h("button", { type: "button", class: "btn btn--primary btn--sm", onclick: () => { obj[key] = sugg; out.hidden = true; renderForm(); changed(); } }, tr("Übernehmen")),

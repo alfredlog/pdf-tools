@@ -4,6 +4,8 @@ module.exports = {
   "Weitere Aktionen": "Autres actions"
 },
   js: {
+  "Mit Stichwörtern wird es genauer – leer gibt es einen allgemeinen Vorschlag.": "Avec des mots-clés c’est plus précis – vide, vous obtenez une proposition générale.",
+  "Allgemeiner Vorschlag für diese Position – übernimm nur, was auf dich zutrifft. Mit eigenen Stichwörtern wird er genauer.": "Proposition générale pour ce poste – ne gardez que ce qui vous correspond. Vos propres mots-clés la rendent plus précise.",
   "heute": "aujourd’hui",
   "Mit KI formulieren": "Formuler avec l’IA",
   "Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.": "Des mots-clés, ou laissez vide – l’IA utilise votre CV.",
