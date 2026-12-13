@@ -1045,9 +1045,7 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const kind = ["experience", "education", "projects", "summary", "extra"].includes(b.kind) ? b.kind : "experience";
       const keywords = str(b.keywords, 2000).trim();
       const ctx = { title: str(b.title, 200), org: str(b.org, 200), from: str(b.from, 20), to: str(b.to, 20), headline: str(b.headline, 200), section: str(b.section, 120) };
-      // ohne Stichwörter: allgemeiner Vorschlag aus Position/Abschluss, Firma/Schule und Abschnitt
-      const general = keywords.length < 3 && kind !== "summary";
-      if (general && !ctx.title && !ctx.org && !(kind === "extra" && ctx.section)) throw new ApiError("Trag zuerst die Position (bzw. den Abschluss) ein oder schreib ein paar Stichwörter ins Feld.");
+      if (keywords.length < 3 && kind !== "summary") throw new ApiError("Schreib zuerst ein paar Stichwörter ins Feld – z. B. „Kasse, Kunden beraten, Inventur“.");
       const lang = { de: "Deutsch", en: "Englisch", fr: "Französisch" }[b.lang] || "Deutsch";
       const variant = Number(b.variant) > 0 ? `\nDies ist Variante ${Number(b.variant) + 1}: formuliere deutlich anders als eine naheliegende erste Fassung (andere Verben, andere Reihenfolge).` : "";
       const task = {
@@ -1063,8 +1061,7 @@ Regeln:
 - Wo eine Zahl die Aussage stärker machen würde, die Person aber keine genannt hat, setze einen Platzhalter in eckigen Klammern, z. B. „[Anzahl] Kundinnen und Kunden pro Schicht“ – höchstens ein Platzhalter.
 - Ton passend zur Stelle: ein Minijob oder Nebenjob wird sachlich und bodenständig beschrieben, nicht wie eine Führungsposition. Keine Floskeln („hochmotiviert“, „Teamplayer“), keine Ich-Form.
 - Starke, konkrete Verben. Bei Stichpunkten beginnt jede Zeile mit "- ". Keine Emojis.
-- Übliche Fachbegriffe der Branche auf ${lang} verwenden (gut für ATS).${general ? `
-- Die Person hat KEINE Stichwörter angegeben. Schlage deshalb die typischen, allgemein üblichen Inhalte für genau diese Position bzw. diesen Abschluss vor (z. B. Aushilfe Lager: Kommissionierung, Verpackung, Wareneingang; Deutschkurs: Sprachniveau-Ziel, Schwerpunkte). Bleib allgemein und vorsichtig – keine Werkzeuge, Zahlen, Noten oder Erfolge, die nur raten wären. Die Person prüft und streicht, was nicht zutrifft.` : ""}${variant}
+- Übliche Fachbegriffe der Branche auf ${lang} verwenden (gut für ATS).${variant}
 Antworte nur mit JSON: {"text":"…"}`;
       const user = JSON.stringify({ position: ctx.title, organisation: ctx.org, zeitraum: [ctx.from, ctx.to].filter(Boolean).join(" – "), wunschposition: ctx.headline, stichwoerter: keywords, lebenslauf_auszug: str(b.cvText, 6000) });
       const out = parseJson(await chat([{ role: "system", content: sys }, { role: "user", content: user }], { json: true, maxTokens: 700, strong: true }));
@@ -1073,7 +1070,7 @@ Antworte nur mit JSON: {"text":"…"}`;
       const known = new Set(numbersOf(user));
       if (!text || !numbersOf(text.replace(/\[[^\]]*\]/g, "")).every((n) => known.has(n))) throw new ApiError("Der Vorschlag war nicht verwendbar. Bitte versuche es noch einmal.", 502);
       if (kind !== "summary") text = text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => "- " + l.replace(/^[-•–*]\s*/, "")).join("\n");
-      res.json({ text, general });
+      res.json({ text });
     } catch (e) {
       next(e);
     }

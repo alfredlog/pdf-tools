@@ -322,15 +322,42 @@
   // ---------------------------------------------------------------- „Mit KI formulieren“ direkt am Feld
   // Die Person schreibt Stichwörter ins Feld (z. B. „Kasse, Kunden beraten, Inventur“), die KI macht daraus
   // Stichpunkte – mit Position, Firma und Zeitraum als Kontext. Vorschlag erst ansehen, dann übernehmen.
+  // Beispiel-Stichwörter passend zum Ort im Formular – für Hinweis, Platzhalter und Fehlermeldung
+  function keywordExample(kind, ctx = {}) {
+    const t = `${ctx.section || ""} ${ctx.title || ""}`.toLowerCase();
+    if (kind === "education") {
+      if (/sprach|deutsch|kurs|language|langue|cours/.test(t)) return tr("„Niveau B2 erreicht, Grammatik, Prüfungsvorbereitung“");
+      if (/schule|gymnas|abitur|school|lycée|bac/.test(t)) return tr("„Leistungskurse Mathe und Physik, Abitur“");
+      return tr("„Schwerpunkt Data Science, Abschlussarbeit über Chatbots“");
+    }
+    if (kind === "projects") return tr("„Web-App mit React, Login, Datenbank“");
+    if (kind === "extra") {
+      if (/zertifik|certif/.test(t)) return tr("„AWS Cloud Practitioner 2024, Erste-Hilfe-Kurs“");
+      if (/ehrenamt|volunt|bénévol/.test(t)) return tr("„Jugendtrainer im Fußballverein, Hausaufgabenhilfe“");
+      if (/interess|hobby|loisir|intérêt/.test(t)) return tr("„Fußball, Fotografie, Kochen“");
+      if (/führerschein|licen|permis/.test(t)) return tr("„Klasse B“");
+      return tr("„ein paar Stichwörter zum Inhalt“");
+    }
+    return tr("„Kasse, Kunden beraten, Inventur“");
+  }
+
   function aiWrite(kind, obj, key, ctx = {}) {
     const box = h("div", { class: "cv-aiwrite" });
     let variant = 0;
     let keywords = "";
     const btn = h("button", { type: "button", class: "cv-aiwrite__btn" }, "✨ " + tr("Mit KI formulieren"));
-    const hint = h("span", { class: "cv-aiwrite__hint" }, kind === "summary" ? tr("Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.") : tr("Mit Stichwörtern wird es genauer – leer gibt es einen allgemeinen Vorschlag."));
+    const ex = keywordExample(kind, ctx);
+    const hint = h("span", { class: "cv-aiwrite__hint" }, kind === "summary" ? tr("Stichwörter oder leer lassen – die KI nutzt deinen Lebenslauf.") : tr("Erst Stichwörter eintippen, z. B. {ex}.", { ex }));
     const out = h("div", { class: "cv-aiwrite__out", hidden: true });
     const run = async () => {
       if (variant === 0) keywords = obj[key] || "";
+      // Hinweis passend zum Abschnitt, statt einer Meldung über „Kasse“ bei einem Deutschkurs
+      if (kind !== "summary" && keywords.trim().length < 3) {
+        out.hidden = false;
+        out.textContent = "";
+        out.append(h("p", { class: "form-error" }, tr("Schreib zuerst ein paar Stichwörter ins Feld – z. B. {ex}.", { ex })));
+        return;
+      }
       btn.disabled = true;
       out.hidden = false;
       out.textContent = "";
@@ -352,7 +379,6 @@
         out.append(
           h("p", { class: "cv-aiwrite__label" }, tr("Vorschlag")),
           pre,
-          j.general ? h("p", { class: "cv-aiwrite__note" }, tr("Allgemeiner Vorschlag für diese Position – übernimm nur, was auf dich zutrifft. Mit eigenen Stichwörtern wird er genauer.")) : null,
           /\[[^\]]+\]/.test(sugg) ? h("p", { class: "cv-aiwrite__note" }, tr("Ersetze die Angaben in [eckigen Klammern] durch deine echten Zahlen – oder lösche sie.")) : null,
           h("div", { class: "cv-aiwrite__actions" },
             h("button", { type: "button", class: "btn btn--primary btn--sm", onclick: () => { obj[key] = sugg; out.hidden = true; renderForm(); changed(); } }, tr("Übernehmen")),
@@ -541,7 +567,7 @@
                 fOrg,
                 L.place ? field(L.place, it, "place") : null,
                 h("div", { class: "cv-dates" }, from, to, h("label", { class: "cv-check" }, current, tr(" bis heute"))),
-                field(L.text, it, "text", { textarea: true, rows: 4, wide: true, placeholder: sec.type === "education" ? tr("Stichwörter, z. B. Schwerpunkt Data Science, Note 1,7") : tr("Stichwörter genügen, z. B. „Kasse, Kunden beraten, Inventur“ – dann ✨ Mit KI formulieren") })
+                field(L.text, it, "text", { textarea: true, rows: 4, wide: true, placeholder: tr("Stichwörter genügen, z. B. {ex} – dann ✨ Mit KI formulieren", { ex: keywordExample(sec.type, { title: it.title, section: sectionTitle(sec) }) }) })
               ),
               aiWrite(sec.type, it, "text", { title: it.title || "", org: it.org || "", from: it.from || "", to: it.current ? "heute" : it.to || "" })
             );
