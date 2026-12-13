@@ -966,9 +966,12 @@ function cvWorkspace(t) {
         <div data-match-result hidden>
           <div class="cv-score"><div class="cv-score__bar"><span data-score-bar></span></div><b data-score></b></div>
           <p class="cv-dialog__hint" data-role></p>
+          <h4>${T("Anforderungen der Stelle")}</h4>
           <ul class="cv-kws" data-kws></ul>
+          <p class="cv-dialog__hint cv-kws__legend">${T("✓ = steht schon in deinem Lebenslauf. + = fehlt noch – nur hinzufügen, wenn du es wirklich kannst.")}</p>
           <ul class="cv-tips" data-tips></ul>
           <h4 data-changes-title>${T("Vorgeschlagene Änderungen")}</h4>
+          <p class="cv-dialog__hint" data-changes-hint>${T("Grün = neu, rot durchgestrichen = fällt weg. Die KI nutzt nur, was schon in deinem Lebenslauf steht. Nimm das Häkchen weg, wenn etwas nicht stimmt.")}</p>
           <div data-match-changes></div>
         </div>
         <div class="cv-dialog__actions">

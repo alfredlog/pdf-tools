@@ -1329,3 +1329,7 @@ html[data-theme="dark"] .zg-chip { color: var(--ink); }
 .cv-aiwrite__busy { margin: 0; color: var(--ink-3); }
 .cv-aiwrite__actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 @media (prefers-color-scheme: dark) { .cv-aiwrite__btn, .cv-aiwrite__label { color: #c4b5fd; } }
+.cv-change__body { flex: 1; min-width: 0; }
+.cv-change__where { font-size: .8rem; font-weight: 600; color: var(--muted, #6b7280); margin-bottom: 3px; }
+.cv-kws__legend { margin-top: 6px; font-size: .82rem; }
+[data-match-result] h4 { margin: 14px 0 6px; }

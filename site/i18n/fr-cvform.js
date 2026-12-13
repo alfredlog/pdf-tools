@@ -1,9 +1,15 @@
 // Lebenslauf-Formular (vereinfachte Oberfläche, „Mit KI formulieren“)
 module.exports = {
   ui: {
+  "Anforderungen der Stelle": "Exigences du poste",
+  "✓ = steht schon in deinem Lebenslauf. + = fehlt noch – nur hinzufügen, wenn du es wirklich kannst.": "✓ = déjà dans votre CV. + = manquant – ajoutez-le seulement si vous maîtrisez vraiment cette compétence.",
+  "Grün = neu, rot durchgestrichen = fällt weg. Die KI nutzt nur, was schon in deinem Lebenslauf steht. Nimm das Häkchen weg, wenn etwas nicht stimmt.": "Vert = nouveau, rouge barré = supprimé. L’IA n’utilise que ce qui figure déjà dans votre CV. Décochez ce qui n’est pas exact.",
   "Weitere Aktionen": "Autres actions"
 },
   js: {
+  "Titel unter deinem Namen": "Titre sous votre nom",
+  "1 Änderung übernehmen": "Appliquer 1 modification",
+  "{n} Änderungen übernehmen": "Appliquer {n} modifications",
   "„Niveau B2 erreicht, Grammatik, Prüfungsvorbereitung“": "« niveau B2 atteint, grammaire, préparation à l’examen »",
   "„Leistungskurse Mathe und Physik, Abitur“": "« spécialités maths et physique, baccalauréat »",
   "„Schwerpunkt Data Science, Abschlussarbeit über Chatbots“": "« spécialisation data science, mémoire sur les chatbots »",

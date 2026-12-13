@@ -916,15 +916,17 @@
   // Alle Fließtexte mit einer ID sammeln, korrigieren lassen, Änderungen einzeln bestätigen
   function textFields() {
     const out = [];
-    const add = (id, obj, key) => (obj[key] || "").trim() && out.push({ id, obj, key, text: obj[key] });
-    add("p.headline", data.person, "headline");
+    // where: wo das Feld im Lebenslauf steht – wird über jedem Vorschlag angezeigt
+    const add = (id, obj, key, where) => (obj[key] || "").trim() && out.push({ id, obj, key, text: obj[key], where });
+    add("p.headline", data.person, "headline", tr("Titel unter deinem Namen"));
     data.sections.forEach((sec, si) => {
       if (sec.hidden) return;
-      if (sec.type === "summary" || sec.type === "extra") add(`s${si}.text`, sec, "text");
+      if (sec.type === "summary" || sec.type === "extra") add(`s${si}.text`, sec, "text", sectionTitle(sec));
       if (["experience", "education", "projects"].includes(sec.type))
         (sec.items || []).forEach((it, ii) => {
-          add(`s${si}.i${ii}.title`, it, "title");
-          add(`s${si}.i${ii}.text`, it, "text");
+          const entry = [it.title, it.org].filter(Boolean).join(" – ");
+          add(`s${si}.i${ii}.title`, it, "title", `${sectionTitle(sec)} › ${ENTRY_LABELS[sec.type].title}`);
+          add(`s${si}.i${ii}.text`, it, "text", `${sectionTitle(sec)} › ${entry}`);
         });
     });
     return out;
@@ -977,12 +979,15 @@
   }
 
   // Liste von Änderungen mit Häkchen anzeigen; gibt die angehakten zurück
-  function changeList(container, changes) {
+  // fields (optional): zeigt über jedem Vorschlag, welches Feld er ändert
+  function changeList(container, changes, fields = []) {
     container.textContent = "";
+    const where = new Map(fields.map((f) => [f.id, f.where]));
     changes.forEach((c, k) => {
       const box = h("div", { class: "cv-change__diff" });
       box.innerHTML = diffHtml(c.before, c.after);
-      container.append(h("label", { class: "cv-change" }, h("input", { type: "checkbox", checked: true, "data-k": k }), box));
+      const body = h("div", { class: "cv-change__body" }, where.get(c.id) ? h("div", { class: "cv-change__where" }, where.get(c.id)) : "", box);
+      container.append(h("label", { class: "cv-change" }, h("input", { type: "checkbox", checked: true, "data-k": k }), body));
     });
     return () => [...container.querySelectorAll("input[data-k]")].filter((cb) => cb.checked).map((cb) => changes[+cb.dataset.k]);
   }
@@ -1008,7 +1013,7 @@
       const j = await aiPost(url, { items: fields.map(({ id, text }) => ({ id, text })), cvText: cvText() });
       if (!j.changes.length) return notice(emptyMsg, "ok");
       $("[data-review-title]").textContent = title;
-      const chosen = changeList($("[data-changes]"), j.changes);
+      const chosen = changeList($("[data-changes]"), j.changes, fields);
       const dlg = $("[data-review]");
       dlg.onclose = () => dlg.returnValue === "ok" && applyChanges(fields, chosen());
       dlg.showModal();
@@ -1092,9 +1097,19 @@
       tips.textContent = "";
       j.tips.forEach((t) => tips.append(h("li", {}, t)));
       $("[data-changes-title]").textContent = j.changes.length ? tr("Vorgeschlagene Änderungen") : tr("Keine Textänderungen nötig");
-      pickMatch = changeList($("[data-match-changes]"), j.changes);
-      $("[data-apply-match]").hidden = !j.changes.length;
+      $("[data-changes-hint]").hidden = !j.changes.length;
+      pickMatch = changeList($("[data-match-changes]"), j.changes, matchFields);
+      const apply = $("[data-apply-match]");
+      const count = () => {
+        const n = pickMatch().length;
+        apply.textContent = n === 1 ? tr("1 Änderung übernehmen") : tr("{n} Änderungen übernehmen", { n });
+        apply.disabled = !n;
+      };
+      $("[data-match-changes]").onchange = count;
+      apply.hidden = !j.changes.length;
+      count();
       status.textContent = "";
+      $("[data-match-result]").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
       status.textContent = "";
       fail(e, status);
