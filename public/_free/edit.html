@@ -28,10 +28,10 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/fonts/bricolage-grotesque-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=36574b5e">
+  <link rel="stylesheet" href="/assets/style.css?v=54c4c5b4">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"PDF bearbeiten – PDF Libre","url":"https://pdf-libre.de/edit.html","description":"PDF kostenlos online bearbeiten: vorhandenen Text ändern, neuen Text, Bilder, Formen und Unterschriften einfügen, Inhalte endgültig löschen. Ohne Anmeldung.","applicationCategory":"UtilitiesApplication","operatingSystem":"Alle (Webbrowser)","inLanguage":"de-DE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"PDF Libre","item":"https://pdf-libre.de/"},{"@type":"ListItem","position":2,"name":"PDF bearbeiten","item":"https://pdf-libre.de/edit.html"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Was kostet der PDF-Editor?","acceptedAnswer":{"@type":"Answer","text":"Nichts. Der PDF-Editor ist kostenlos und ohne Anmeldung nutzbar – ohne Wasserzeichen."}},{"@type":"Question","name":"Kann ich vorhandenen Text wirklich löschen?","acceptedAnswer":{"@type":"Answer","text":"Ja. Mit „Entfernen“ oder „Text ändern“ wird der Originaltext beim Speichern tatsächlich aus der Datei gelöscht – nicht nur überdeckt."}},{"@type":"Question","name":"Kann ich meine Unterschrift einfügen?","acceptedAnswer":{"@type":"Answer","text":"Ja. Zeichne sie mit „Zeichnen“ direkt mit Maus oder Finger oder füge ein Foto deiner Unterschrift als Bild ein."}},{"@type":"Question","name":"Werden meine Dateien gespeichert?","acceptedAnswer":{"@type":"Answer","text":"Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht."}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Was kostet der PDF-Editor?","acceptedAnswer":{"@type":"Answer","text":"Nichts. Der PDF-Editor ist kostenlos und ohne Anmeldung nutzbar – ohne Wasserzeichen."}},{"@type":"Question","name":"Kann ich vorhandenen Text wirklich löschen?","acceptedAnswer":{"@type":"Answer","text":"Ja. Mit „Entfernen“ oder „Text ändern“ wird der Originaltext beim Speichern tatsächlich aus der Datei gelöscht – nicht nur überdeckt."}},{"@type":"Question","name":"Kann ich meine Unterschrift einfügen?","acceptedAnswer":{"@type":"Answer","text":"Ja. Zeichne sie mit „Zeichnen“ direkt mit Maus oder Finger oder füge ein Foto deiner Unterschrift als Bild ein."}},{"@type":"Question","name":"Werden meine Dateien gespeichert?","acceptedAnswer":{"@type":"Answer","text":"Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht. Bei gescannten Seiten gilt das auch für das Seitenbild, das für die Texterkennung kurz an den Server geht."}},{"@type":"Question","name":"Kann ich auch gescannte PDFs und Fotos bearbeiten?","acceptedAnswer":{"@type":"Answer","text":"Ja. Öffne die PDF oder direkt ein Foto (JPG, PNG) und wähle „Text ändern“. Der Text wird automatisch erkannt, auch die Schriftart, Größe und Farbe. Die alte Zeile wird beim Speichern im Bild selbst übermalt, die neue in der erkannten Schrift geschrieben. Handschrift wird nicht erkannt."}}]}</script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
   gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied',wait_for_update:500});
   gtag('set','ads_data_redaction',true);gtag('set','url_passthrough',true);
@@ -128,7 +128,7 @@
 </svg>
         <label class="btn btn--primary btn--lg drop__btn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span>PDF auswählen</span>
-          <input type="file" class="visually-hidden" accept=".pdf,application/pdf" data-ed-open>
+          <input type="file" class="visually-hidden" accept=".pdf,application/pdf,image/jpeg,image/png" data-ed-open>
         </label>
         <p class="drop__or">oder PDF hierher ziehen</p>
         <p class="drop__hint">Oder <button type="button" class="btn--inline" data-ed-blank>mit einer leeren Seite beginnen</button></p>
@@ -267,6 +267,9 @@
   <h2>Überdecken oder endgültig entfernen?</h2>
   <p>„Überdecken“ legt eine weiße Fläche über einen Bereich. Das ist schnell, aber der Inhalt darunter steckt noch in der Datei und lässt sich mit etwas Aufwand wieder sichtbar machen.</p>
   <p>„Entfernen“ löscht Text, Bilder und Grafiken im markierten Bereich tatsächlich aus der PDF. Nutze das immer für vertrauliche Angaben wie Kontonummern, Adressen oder Gehälter, bevor du ein Dokument weitergibst.</p>
+  <h2>Gescannte PDFs und Fotos bearbeiten</h2>
+  <p>Auf einem Scan oder Foto ist der Text nur ein Bild. Wählst du „Text ändern“, erkennt PDF Libre die Zeilen automatisch – mit derselben Bildaufbereitung wie beim Übersetzen: Licht ausgleichen, Tabellenlinien ausblenden, schief fotografierte Seiten gerade rechnen. Unsichere Wörter liest eine KI am Bild gegen.</p>
+  <p>Auch die Schriftart wird erkannt: Zeilen mit gleichem Aussehen (Titel, Fließtext, Fettgedrucktes) bilden eine Gruppe, die KI schlägt passende Schriften vor, und ein Pixelvergleich wählt die ähnlichste installierte Schrift. Beim Speichern wird die alte Zeile im Bild selbst in Papierfarbe übermalt – der alte Text ist danach wirklich weg – und der neue Text in Schrift, Größe, Farbe und Neigung des Originals geschrieben.</p>
 </section>
 
 <section class="wrap faq" aria-labelledby="faq-title">
@@ -285,7 +288,11 @@
   </details>
   <details>
     <summary>Werden meine Dateien gespeichert?</summary>
-    <p>Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht.</p>
+    <p>Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht. Bei gescannten Seiten gilt das auch für das Seitenbild, das für die Texterkennung kurz an den Server geht.</p>
+  </details>
+  <details>
+    <summary>Kann ich auch gescannte PDFs und Fotos bearbeiten?</summary>
+    <p>Ja. Öffne die PDF oder direkt ein Foto (JPG, PNG) und wähle „Text ändern“. Der Text wird automatisch erkannt, auch die Schriftart, Größe und Farbe. Die alte Zeile wird beim Speichern im Bild selbst übermalt, die neue in der erkannten Schrift geschrieben. Handschrift wird nicht erkannt.</p>
   </details>
 </section>
 
@@ -426,10 +433,11 @@
     <button type="button" class="btn btn--ghost" data-consent="granted">Akzeptieren</button>
   </div>
 </div>
-<script src="/assets/site.js?v=36574b5e" defer></script>
+<script src="/assets/site.js?v=54c4c5b4" defer></script>
 <script src="/vendor/pdf.min.js" defer></script>
 <script src="/vendor/fabric.min.js" defer></script>
-<script src="/assets/account.js?v=36574b5e" defer></script>
-<script src="/assets/editor.js?v=36574b5e" defer></script>
+<script src="/vendor/pdf-lib.min.js" defer></script>
+<script src="/assets/account.js?v=54c4c5b4" defer></script>
+<script src="/assets/editor.js?v=54c4c5b4" defer></script>
 </body>
 </html>

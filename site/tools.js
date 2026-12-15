@@ -884,12 +884,20 @@ const tools = [
           "„Entfernen“ löscht Text, Bilder und Grafiken im markierten Bereich tatsächlich aus der PDF. Nutze das immer für vertrauliche Angaben wie Kontonummern, Adressen oder Gehälter, bevor du ein Dokument weitergibst.",
         ],
       },
+      {
+        h: "Gescannte PDFs und Fotos bearbeiten",
+        p: [
+          "Auf einem Scan oder Foto ist der Text nur ein Bild. Wählst du „Text ändern“, erkennt PDF Libre die Zeilen automatisch – mit derselben Bildaufbereitung wie beim Übersetzen: Licht ausgleichen, Tabellenlinien ausblenden, schief fotografierte Seiten gerade rechnen. Unsichere Wörter liest eine KI am Bild gegen.",
+          "Auch die Schriftart wird erkannt: Zeilen mit gleichem Aussehen (Titel, Fließtext, Fettgedrucktes) bilden eine Gruppe, die KI schlägt passende Schriften vor, und ein Pixelvergleich wählt die ähnlichste installierte Schrift. Beim Speichern wird die alte Zeile im Bild selbst in Papierfarbe übermalt – der alte Text ist danach wirklich weg – und der neue Text in Schrift, Größe, Farbe und Neigung des Originals geschrieben.",
+        ],
+      },
     ],
     faq: [
       ["Was kostet der PDF-Editor?", "Die ersten 14 Tage sind kostenlos, ohne Zahlungsdaten. Danach kostet Pro 4,99 € im Monat (monatlich kündbar) oder du kaufst einen Tagespass für 2,99 €."],
       ["Kann ich vorhandenen Text wirklich löschen?", "Ja. Mit „Entfernen“ oder „Text ändern“ wird der Originaltext beim Speichern tatsächlich aus der Datei gelöscht – nicht nur überdeckt."],
       ["Kann ich meine Unterschrift einfügen?", "Ja. Zeichne sie mit „Zeichnen“ direkt mit Maus oder Finger oder füge ein Foto deiner Unterschrift als Bild ein."],
-      ["Werden meine Dateien gespeichert?", "Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht."],
+      ["Werden meine Dateien gespeichert?", "Nein. Beim Herunterladen wird die PDF verschlüsselt an den Server geschickt, verarbeitet und direkt danach gelöscht. Bei gescannten Seiten gilt das auch für das Seitenbild, das für die Texterkennung kurz an den Server geht."],
+      ["Kann ich auch gescannte PDFs und Fotos bearbeiten?", "Ja. Öffne die PDF oder direkt ein Foto (JPG, PNG) und wähle „Text ändern“. Der Text wird automatisch erkannt, auch die Schriftart, Größe und Farbe. Die alte Zeile wird beim Speichern im Bild selbst übermalt, die neue in der erkannten Schrift geschrieben. Handschrift wird nicht erkannt."],
     ],
     related: ["sign", "create", "watermark", "page-numbers"],
     // Texte, wenn die Bezahlung ausgeschaltet ist (PAYMENTS_ENABLED=false)

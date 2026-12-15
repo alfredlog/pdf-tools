@@ -97,7 +97,11 @@ module.exports = {
         ],
         [
           "Are my files stored?",
-          "No. When you download, the PDF is sent encrypted to the server, processed and deleted right away."
+          "No. When you download, the PDF is sent encrypted to the server, processed and deleted right away. For scanned pages this also applies to the page image that is briefly sent to the server for text recognition."
+        ],
+        [
+          "Can I also edit scanned PDFs and photos?",
+          "Yes. Open the PDF or a photo (JPG, PNG) directly and choose “Edit text”. The text is recognised automatically, including font, size and colour. When you save, the old line is painted over in the image itself and the new one is written in the recognised font. Handwriting is not recognised."
         ]
       ],
       "free": {
@@ -205,6 +209,11 @@ module.exports = {
         "White-out or remove for good?",
         "“White-out” places a white box over an area. It’s quick, but the content underneath is still in the file and can be made visible again with some effort.",
         "“Redact” really deletes text, images and graphics in the selected area from the PDF. Always use it for confidential details such as account numbers, addresses or salaries before passing a document on."
+      ],
+      [
+        "Editing scanned PDFs and photos",
+        "On a scan or photo, the text is just an image. When you choose “Edit text”, PDF Libre recognises the lines automatically – with the same image processing as for translation: evening out light, hiding table lines, straightening pages photographed at an angle. An AI double-checks uncertain words against the image.",
+        "The font is recognised too: lines that look the same (title, body text, bold) form a group, the AI suggests matching fonts, and a pixel comparison picks the most similar installed font. When you save, the old line is painted over in the paper colour in the image itself – so the old text is really gone – and the new text is written in the font, size, colour and slant of the original."
       ]
     ],
     "create": [
@@ -326,6 +335,12 @@ module.exports = {
     "Original: {f}": "Original: {f}",
     "unterschrieben": "signed",
     "+ Leere Seite danach": "+ Blank page after",
-    "Seite löschen": "Delete page"
+    "Seite löschen": "Delete page",
+    "Bitte wähle eine PDF-Datei oder ein Foto (JPG, PNG) aus.": "Please choose a PDF file or a photo (JPG, PNG).",
+    "Das Foto konnte nicht geöffnet werden.": "The photo could not be opened.",
+    "Gescannte Seite – Text wird erkannt … (ca. 10–30 Sekunden)": "Scanned page – recognising text … (about 10–30 seconds)",
+    "Der Text auf dieser Seite konnte nicht erkannt werden.": "The text on this page could not be recognised.",
+    "Text erkannt – klicke auf eine Zeile, um sie zu ändern.": "Text recognised – click a line to change it.",
+    "Auf dieser Seite wurde kein Text erkannt.": "No text was found on this page."
   }
 };

@@ -1741,7 +1741,7 @@ ${
 </section>`;
 
   if (t.ui.mode === "editor") {
-    const scripts = ["/vendor/pdf.min.js", "/vendor/fabric.min.js", t.ui.sign && "/vendor/pdf-lib.min.js", `/assets/account.js?v=${BUILD_ID}`, `/assets/editor.js?v=${BUILD_ID}`]
+    const scripts = ["/vendor/pdf.min.js", "/vendor/fabric.min.js", "/vendor/pdf-lib.min.js", `/assets/account.js?v=${BUILD_ID}`, `/assets/editor.js?v=${BUILD_ID}`]
       .filter(Boolean)
       .map((s) => `\n<script src="${s}" defer></script>`)
       .join("");
@@ -1860,7 +1860,7 @@ function editorWorkspace(t) {
         ${toolIcon(t, 56)}
         <label class="btn btn--primary btn--lg drop__btn">
           ${ICON.upload}<span>${T("PDF auswählen")}</span>
-          <input type="file" class="visually-hidden" accept=".pdf,application/pdf" data-ed-open>
+          <input type="file" class="visually-hidden" accept=".pdf,application/pdf,image/jpeg,image/png" data-ed-open>
         </label>
         <p class="drop__or">${T("oder PDF hierher ziehen")}</p>
         ${sign ? "" : `<p class="drop__hint">${T("Oder")} <button type="button" class="btn--inline" data-ed-blank>${T("mit einer leeren Seite beginnen")}</button></p>`}

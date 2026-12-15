@@ -298,7 +298,11 @@ def draw_item(page, item, image_dir):
             point = pymupdf.Point(num(line.get("x")), num(line.get("y")))
             writer = pymupdf.TextWriter(page.rect, opacity=opacity, color=color)
             writer.append(point, text, font=font, fontsize=size)
-            writer.write_text(page, morph=(point, pymupdf.Matrix(hscale, 1)) if abs(hscale - 1) > 0.02 else None)
+            angle = num(item.get("angle"), 0.0)
+            mat = pymupdf.Matrix(hscale, 1) if abs(hscale - 1) > 0.02 else pymupdf.Matrix(1, 1)
+            if abs(angle) > 0.01:
+                mat = mat * pymupdf.Matrix(-angle)  # Neigung wie auf dem Scan (Grad im Uhrzeigersinn; PyMuPDF dreht andersherum)
+            writer.write_text(page, morph=(point, mat) if (abs(hscale - 1) > 0.02 or abs(angle) > 0.01) else None)
         return
 
     if kind in ("rect", "ellipse"):
@@ -346,6 +350,51 @@ def draw_item(page, item, image_dir):
         return
 
 
+def paint_scan_covers(page, covers):
+    """Vierecke (PDF-Punkte) im größten Bild der Seite mit ihrer Farbe füllen und das Bild ersetzen.
+    So ist der alte Text wirklich weg (nicht nur verdeckt). Ohne passendes Bild: Viereck darüberzeichnen."""
+    import io
+    from PIL import Image, ImageDraw
+    best = None
+    for info in page.get_image_info(xrefs=True):
+        r = pymupdf.Rect(info["bbox"])
+        if info.get("xref") and (best is None or abs(r) > abs(pymupdf.Rect(best["bbox"]))):
+            best = info
+    done = False
+    if best and abs(pymupdf.Rect(best["bbox"]) & page.rect) > 0.3 * abs(page.rect):
+        try:
+            xref = best["xref"]
+            img = Image.open(io.BytesIO(page.parent.extract_image(xref)["image"]))
+            mode = img.mode
+            img = img.convert("RGB")
+            # Seite → Bildpixel: Umkehrung der Matrix, mit der das Bild auf die Seite gelegt ist (Einheitsquadrat → bbox)
+            m = pymupdf.Matrix(best["transform"])
+            inv = ~m
+            draw = ImageDraw.Draw(img)
+            for c in covers:
+                pts = []
+                for x, y in c.get("points", [])[:8]:
+                    q = pymupdf.Point(num(x), num(y)) * inv
+                    pts.append((q.x * img.width, q.y * img.height))
+                if len(pts) >= 3:
+                    col = rgb(c.get("color"), (1, 1, 1))
+                    draw.polygon(pts, fill=tuple(int(v * 255) for v in col))
+            buf = io.BytesIO()
+            if mode in ("1", "L"):
+                img.convert("L").save(buf, "PNG")
+            else:
+                img.save(buf, "JPEG", quality=92)
+            page.replace_image(xref, stream=buf.getvalue())
+            done = True
+        except Exception as e:
+            print(f"scan-cover: {e}", file=sys.stderr)
+    if not done:
+        for c in covers:
+            pts = [pymupdf.Point(num(x), num(y)) for x, y in c.get("points", [])[:8]]
+            if len(pts) >= 3:
+                page.draw_polyline(pts + [pts[0]], color=None, fill=rgb(c.get("color"), (1, 1, 1)), width=0, closePath=True)
+
+
 def main():
     spec_path, in_path, out_path, image_dir = sys.argv[1:5]
     with open(spec_path, encoding="utf-8") as fh:
@@ -391,6 +440,10 @@ def main():
                 rect = pymupdf.Rect(num(r["x"]), num(r["y"]), num(r["x"]) + num(r["w"]), num(r["y"]) + num(r["h"]))
                 page.add_redact_annot(rect, fill=False, cross_out=False)
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+        # Geänderte Zeilen auf Scans/Fotos: die alten Buchstaben im Bild selbst mit der Papierfarbe übermalen
+        for p in pages:
+            if p.get("src") is not None and p.get("scanCovers") and 0 <= int(p["src"]) < src.page_count:
+                paint_scan_covers(src[int(p["src"])], p["scanCovers"][:2000])
         # Werkzeug „Entfernen“: alles im Bereich endgültig löschen
         for index, rects in redact_by_src.items():
             if not rects or index < 0 or index >= src.page_count:

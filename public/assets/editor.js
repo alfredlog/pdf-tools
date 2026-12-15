@@ -230,8 +230,39 @@
   // ---------------------------------------------------------------------------
   // Dokument öffnen / neu anlegen
   // ---------------------------------------------------------------------------
+  /** Foto (JPG/PNG) → einseitige PDF: Seite so groß wie A4 auf der langen Seite, Ausrichtung aus den Kameradaten */
+  async function photoToPdf(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const c = document.createElement("canvas");
+    const s = Math.min(1, 3500 / Math.max(bmp.width, bmp.height));
+    c.width = Math.round(bmp.width * s);
+    c.height = Math.round(bmp.height * s);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const jpg = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.92));
+    const L = window.PDFLib;
+    const doc = await L.PDFDocument.create();
+    const img = await doc.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
+    const k = 841.89 / Math.max(c.width, c.height);
+    const page = doc.addPage([c.width * k, c.height * k]);
+    page.drawImage(img, { x: 0, y: 0, width: c.width * k, height: c.height * k });
+    return new Uint8Array(await doc.save());
+  }
+
   async function openFile(file) {
-    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return toast(tr("Bitte wähle eine PDF-Datei aus."));
+    const isImage = /^image\/(jpeg|png)$/.test(file.type) || /\.(jpe?g|png)$/i.test(file.name);
+    if (!isImage && !/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return toast(tr("Bitte wähle eine PDF-Datei oder ein Foto (JPG, PNG) aus."));
+    if (isImage) {
+      try {
+        const bytes = await photoToPdf(file);
+        await loadDocument({ sourceBytes: bytes, sourceName: file.name.replace(/\.[^.]+$/, "") + ".pdf" });
+      } catch (e) {
+        console.error(e);
+        show("pick");
+        toast(tr("Das Foto konnte nicht geöffnet werden."));
+      }
+      return;
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     try {
       await loadDocument({ sourceBytes: bytes, sourceName: file.name });
@@ -899,6 +930,12 @@
     if (p.textLayerBuilt && !force) return;
     p.textLayerBuilt = true;
     if (!p.lines) p.lines = await extractLines(p);
+    // Kaum echter Text auf der Seite = Scan oder Foto → Zeilen per Texterkennung holen (einmal je Seite)
+    if (!signMode && p.src !== null && p.lines.reduce((n, l) => n + l.text.length, 0) < 25 && !p.scanTried) {
+      p.scanTried = true;
+      const ocr = await scanLines(p);
+      if (ocr) p.lines = ocr;
+    }
     const replaced = new Set(p.canvas.getObjects().filter((o) => o.data?.replacesLine !== undefined).map((o) => o.data.replacesLine));
     p.textLayer.innerHTML = "";
     const s = p.scale;
@@ -907,15 +944,78 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "ed-textbox";
-      b.style.left = ln.x * s + "px";
-      b.style.top = ln.top * s + "px";
-      b.style.width = ln.w * s + "px";
-      b.style.height = ln.h * s + "px";
+      b.style.left = (ln.scan ? ln.boxX : ln.x) * s + "px";
+      b.style.top = (ln.scan ? ln.boxY : ln.top) * s + "px";
+      b.style.width = (ln.scan ? ln.boxW : ln.w) * s + "px";
+      b.style.height = (ln.scan ? ln.boxH : ln.h) * s + "px";
       b.title = tr("Text ändern");
       b.setAttribute("aria-label", tr("Text ändern") + ": " + ln.text);
       b.addEventListener("click", () => replaceLine(p, i));
       p.textLayer.appendChild(b);
     });
+  }
+
+  /** Gescannte Seite: Seitenbild (ca. 250 dpi) an den Server, zurück kommen Zeilen mit Schrift, Größe, Neigung und Farben */
+  async function scanLines(p) {
+    toast(tr("Gescannte Seite – Text wird erkannt … (ca. 10–30 Sekunden)"), 60000);
+    try {
+      const page = await state.pdf.getPage(p.src + 1);
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = Math.min(250 / 72, 3500 / Math.max(vp1.width, vp1.height));
+      const vp = page.getViewport({ scale });
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(vp.width);
+      cv.height = Math.round(vp.height);
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.92));
+      const fd = new FormData();
+      fd.append("width", String(vp1.width));
+      fd.append("height", String(vp1.height));
+      fd.append("lang", document.documentElement.lang || "de");
+      fd.append("page", blob, "page.jpg");
+      const res = await fetch("/api/pro/ocr-lines", { method: "POST", body: fd, credentials: "same-origin" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || tr("Der Text auf dieser Seite konnte nicht erkannt werden."));
+      // Schriften für die Vorschau zu denen der PDF dazunehmen
+      await loadFontInfo();
+      state.fontInfo ||= {};
+      let n = Object.keys(state.fontInfo).length;
+      for (const [name, info] of Object.entries(j.fonts || {})) {
+        if (state.fontInfo[name]) continue;
+        info.id = ++n + "_s" + Math.random().toString(36).slice(2, 7);
+        info.cps = new Set();
+        state.fontInfo[name] = info;
+      }
+      const lines = (j.lines || []).map((l) => {
+        const xs = l.cover.map((c) => c[0]);
+        const ys = l.cover.map((c) => c[1]);
+        return {
+          text: l.text,
+          x: l.x,
+          y: l.y,
+          w: l.w,
+          fh: l.size,
+          font: l.generic,
+          style: { name: `scan:${l.family}`, family: l.family, generic: l.generic, bold: l.bold, italic: false },
+          // Klickfläche: umschließendes Rechteck der (evtl. leicht schrägen) Zeile
+          boxX: Math.min(...xs),
+          boxY: Math.min(...ys),
+          boxW: Math.max(...xs) - Math.min(...xs),
+          boxH: Math.max(...ys) - Math.min(...ys),
+          top: l.y - l.size * 0.92,
+          h: l.size * 1.2,
+          scan: { angle: l.angle || 0, cover: l.cover, ink: l.ink, paper: l.paper },
+        };
+      });
+      toast(lines.length ? tr("Text erkannt – klicke auf eine Zeile, um sie zu ändern.") : tr("Auf dieser Seite wurde kein Text erkannt."));
+      return lines;
+    } catch (e) {
+      toast(e.message || tr("Der Text auf dieser Seite konnte nicht erkannt werden."));
+      return null;
+    }
   }
 
   async function extractLines(p) {
@@ -1007,9 +1107,19 @@
     const st = { ...(ln.style || { generic: ln.font, bold: false, italic: false }) };
     const srv = st.name && state.fontInfo && state.fontInfo[st.name];
     if (srv) Object.assign(st, { family: srv.family, generic: srv.generic, bold: srv.bold || st.bold, italic: srv.italic || st.italic });
-    const color = sampleColor(p, ln) || "#000000";
+    const color = (ln.scan && ln.scan.ink) || sampleColor(p, ln) || "#000000";
     suspendHistory = true;
-    const cover = new fabric.Rect({
+    const cover = ln.scan
+      ? new fabric.Polygon(ln.scan.cover.map(([x, y]) => ({ x, y })), {
+          fill: ln.scan.paper,
+          strokeWidth: 0,
+          selectable: false,
+          evented: false,
+          visible: false,
+          objectCaching: false,
+          data: { kind: "redact", locked: true, replacesLine: i, scan: true },
+        })
+      : new fabric.Rect({
       left: ln.x - 1,
       top: ln.top - 1,
       width: ln.w + 2,
@@ -1023,7 +1133,12 @@
     });
     const size = Math.round(ln.fh * 10) / 10;
     const orig = { src: p.src, x: ln.x, top: ln.top, w: ln.w, h: ln.h, text: ln.text, size, name: st.name || "", family: st.family || "", generic: st.generic || ln.font, bold: st.bold, italic: st.italic, color };
-    const t = makeText(ln.x, ln.y - size * FABRIC_BASELINE, ln.text, { font: ln.font, size, color, bold: st.bold, italic: st.italic, orig });
+    // Fabric dreht um die linke obere Ecke: die so setzen, dass die Grundlinie genau auf der schrägen Zeile liegt
+    const ang = ln.scan ? ln.scan.angle || 0 : 0;
+    const rad = (ang * Math.PI) / 180;
+    const d = size * FABRIC_BASELINE;
+    const t = makeText(ln.x + d * Math.sin(rad), ln.y - d * Math.cos(rad), ln.text, { font: ln.font, size, color, bold: st.bold, italic: st.italic, orig });
+    if (ang) t.set({ angle: ang });
     t.data.replacesLine = i;
     // Schrift vom Server laden und gleiche Breite wie das Original (z. B. schmal gesetzte Adressen)
     await refreshTextFont(t, p);
@@ -1075,6 +1190,7 @@
     const pages = state.pages.map((p) => {
       const redactions = [];
       const textRedactions = [];
+      const scanCovers = [];
       const items = [];
       for (const o of p.canvas.getObjects()) {
         const kind = o.data?.kind;
@@ -1083,7 +1199,11 @@
         const opacity = o.opacity ?? 1;
 
         if (o.data?.pending) continue;
-        if (kind === "redact" && o.data.replacesLine !== undefined) {
+        if (kind === "redact" && o.data.scan) {
+          if (!o.visible) continue;
+          // Scan: die Pixel der alten Zeile werden im Bild selbst mit der Papierfarbe übermalt
+          scanCovers.push({ points: o.points.map((pt) => [pt.x, pt.y]), color: colorOf(o.fill) });
+        } else if (kind === "redact" && o.data.replacesLine !== undefined) {
           if (!o.visible) continue;
           // Nur ein schmaler Streifen in der Zeilenmitte: trifft jedes Zeichen dieser Zeile, aber nie die Nachbarzeilen
           const fh = (o.height - 2) / 1.2;
@@ -1093,12 +1213,20 @@
           redactions.push({ x: o.left, y: o.top, w: b.w + sw, h: b.h + sw });
         } else if (kind === "text") {
           const fs = o.fontSize * o.scaleY;
-          const lines = o.textLines.map((text, i) => ({
+          let lines = o.textLines.map((text, i) => ({
             text,
             x: o.left + o._getLineLeftOffset(i) * o.scaleX,
             y: o.top + fs * 1.13 * (i * o.lineHeight + (1 - 0.222)),
           }));
-          const item = { type: "text", lines, size: fs, hscale: o.scaleX / (o.scaleY || 1), font: o.data.font || "helv", bold: o.fontWeight === "bold", italic: o.fontStyle === "italic", color: colorOf(o.fill), opacity };
+          if (o.angle) {
+            // geneigter Text (Zeile auf einem schrägen Scan): Grundlinienpunkte mit der Drehung um die linke obere Ecke
+            const r = (o.angle * Math.PI) / 180;
+            lines = lines.map((ln) => {
+              const dx = ln.x - o.left, dy = ln.y - o.top;
+              return { text: ln.text, x: o.left + dx * Math.cos(r) - dy * Math.sin(r), y: o.top + dx * Math.sin(r) + dy * Math.cos(r) };
+            });
+          }
+          const item = { type: "text", angle: o.angle || 0, lines, size: fs, hscale: o.scaleX / (o.scaleY || 1), font: o.data.font || "helv", bold: o.fontWeight === "bold", italic: o.fontStyle === "italic", color: colorOf(o.fill), opacity };
           if (o.data.orig) item.orig = { ...o.data.orig, keepColor: !o.data.colorChanged };
           items.push(item);
         } else if (kind === "rect" || kind === "highlight" || kind === "whiteout") {
@@ -1127,7 +1255,7 @@
           items.push({ type: "image", ...box(), image: images.length - 1, opacity });
         }
       }
-      return { src: p.src, width: p.width, height: p.height, redactions, textRedactions, items };
+      return { src: p.src, width: p.width, height: p.height, redactions, textRedactions, scanCovers, items };
     });
     return { spec: { pages }, images };
   }

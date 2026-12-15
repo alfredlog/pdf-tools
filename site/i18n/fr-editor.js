@@ -97,7 +97,11 @@ module.exports = {
         ],
         [
           "Mes fichiers sont-ils conservés ?",
-          "Non. Au téléchargement, le PDF est envoyé chiffré au serveur, traité puis supprimé aussitôt."
+          "Non. Au téléchargement, le PDF est envoyé chiffré au serveur, traité puis supprimé aussitôt. Pour les pages scannées, c’est aussi le cas de l’image de la page, envoyée brièvement au serveur pour la reconnaissance du texte."
+        ],
+        [
+          "Puis-je aussi modifier des PDF scannés et des photos ?",
+          "Oui. Ouvrez le PDF ou directement une photo (JPG, PNG) et choisissez « Modifier le texte ». Le texte est reconnu automatiquement, y compris la police, la taille et la couleur. À l’enregistrement, l’ancienne ligne est repeinte dans l’image elle-même et la nouvelle est écrite dans la police reconnue. L’écriture manuscrite n’est pas reconnue."
         ]
       ],
       "free": {
@@ -205,6 +209,11 @@ module.exports = {
         "Masquer ou supprimer définitivement ?",
         "« Masquer » pose une zone blanche sur une partie de la page. C’est rapide, mais le contenu en dessous reste dans le fichier et peut être rendu visible avec un peu d’effort.",
         "« Effacer » supprime réellement du PDF le texte, les images et les graphiques de la zone choisie. Utilisez-le toujours pour les informations confidentielles comme les numéros de compte, adresses ou salaires avant de transmettre un document."
+      ],
+      [
+        "Modifier des PDF scannés et des photos",
+        "Sur un scan ou une photo, le texte n’est qu’une image. Quand vous choisissez « Modifier le texte », PDF Libre reconnaît les lignes automatiquement – avec le même traitement d’image que pour la traduction : lumière égalisée, lignes de tableau masquées, pages photographiées de travers redressées. Une IA relit les mots incertains sur l’image.",
+        "La police est reconnue aussi : les lignes qui se ressemblent (titre, texte courant, gras) forment un groupe, l’IA propose des polices, et une comparaison pixel par pixel choisit la police installée la plus proche. À l’enregistrement, l’ancienne ligne est repeinte dans la couleur du papier dans l’image elle-même – l’ancien texte disparaît vraiment – et le nouveau texte est écrit dans la police, la taille, la couleur et l’inclinaison de l’original."
       ]
     ],
     "create": [
@@ -326,6 +335,12 @@ module.exports = {
     "Original: {f}": "Original : {f}",
     "unterschrieben": "signe",
     "+ Leere Seite danach": "+ Page vierge après",
-    "Seite löschen": "Supprimer la page"
+    "Seite löschen": "Supprimer la page",
+    "Bitte wähle eine PDF-Datei oder ein Foto (JPG, PNG) aus.": "Veuillez choisir un fichier PDF ou une photo (JPG, PNG).",
+    "Das Foto konnte nicht geöffnet werden.": "La photo n’a pas pu être ouverte.",
+    "Gescannte Seite – Text wird erkannt … (ca. 10–30 Sekunden)": "Page scannée – reconnaissance du texte … (environ 10 à 30 secondes)",
+    "Der Text auf dieser Seite konnte nicht erkannt werden.": "Le texte de cette page n’a pas pu être reconnu.",
+    "Text erkannt – klicke auf eine Zeile, um sie zu ändern.": "Texte reconnu – cliquez sur une ligne pour la modifier.",
+    "Auf dieser Seite wurde kein Text erkannt.": "Aucun texte n’a été trouvé sur cette page."
   }
 };

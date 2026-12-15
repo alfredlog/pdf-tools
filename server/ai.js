@@ -1119,5 +1119,6 @@ Antworte nur mit JSON: {"text":"…"}`;
 };
 
 module.exports.enabled = enabled;
+module.exports.chat = chat; // auch für den PDF-Editor (Texterkennung auf Scans)
 module.exports.reviewScanPages = reviewScanPages; // auch für PDF → Word (KI-Durchsicht der Scan-Erkennung)
 module.exports.LANGUAGES = LANGUAGES;
