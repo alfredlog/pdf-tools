@@ -61,6 +61,7 @@
             info.cps = new Set(info.codepoints || []);
           }
           state.fontInfo = fonts;
+          state.pageInfo = (j && j.pages) || []; // Art jeder Seite: text | scan | mixed (siehe pdf_fonts.py)
           return fonts;
         })
         .catch(() => null);
@@ -98,6 +99,46 @@
     return faceLoads.get(key);
   }
 
+  /** Schriftangaben eines Abschnitts (Name aus der PDF oder vom Server erkannte Scan-Schrift) */
+  function runFont(style, fallbackGeneric) {
+    const srv = style.name && state.fontInfo && state.fontInfo[style.name];
+    return {
+      name: style.name || "",
+      family: (srv && srv.family) || style.family || "",
+      generic: (srv && srv.generic) || style.generic || fallbackGeneric || "helv",
+      bold: Boolean(style.bold),
+      italic: Boolean(style.italic),
+    };
+  }
+
+  /** Schrift-Stapel (CSS) für einen Text in einer Originalschrift, wie pdf_edit.py sie auswählt */
+  function cssFor(orig, bold, italic, text) {
+    const info = serverFont(orig);
+    if (!info) return origCss(orig);
+    const fams = [];
+    if (usesEmbedded(info, orig, text || "", bold, italic)) fams.push(`"plE${info.id}"`);
+    if (info.fallback && info.fallback[variantOf(bold, italic)]) fams.push(`"plF${info.id}"`);
+    return fams.concat(GENERIC_CSS[orig.generic || "helv"]).join(", ");
+  }
+
+  function loadFaces(orig, bold, italic) {
+    const info = serverFont(orig);
+    if (!info) return Promise.resolve();
+    const waits = [];
+    if (info.embedded) waits.push(ensureFace(`plE${info.id}`, b64ToBuffer(info.embedded), { weight: orig.bold ? "bold" : "normal", style: orig.italic ? "italic" : "normal" }));
+    const url = info.fallback && info.fallback[variantOf(bold, italic)];
+    if (url) waits.push(ensureFace(`plF${info.id}`, `url(${url})`, { weight: bold ? "bold" : "normal", style: italic ? "italic" : "normal" }));
+    return Promise.all(waits);
+  }
+
+  /** Originalschrift eines Zeichens: eigener Abschnitt (plName) oder die der ganzen Zeile */
+  function charOrig(o, decl) {
+    const base = o.data.orig;
+    if (!decl || !decl.plName || decl.plName === base.name) return base;
+    const r = (base.runs || []).find((x) => x.name === decl.plName);
+    return r ? { ...base, ...r } : base;
+  }
+
   function cssForText(o) {
     if (o.data?.font === "orig" && o.data.orig) {
       const info = serverFont(o.data.orig);
@@ -129,9 +170,33 @@
     }
     const fam = cssForText(o);
     o.set({ fontFamily: fam });
+    // Zeichen mit eigenem Stil (fettes Wort, andere Schrift der PDF): Schrift laden und je Zeichen setzen
+    if (info && o.styles) {
+      const waits = [];
+      for (const line of Object.values(o.styles))
+        for (const decl of Object.values(line)) {
+          if (!decl.fontWeight && !decl.fontStyle && !decl.plName) continue;
+          const co = charOrig(o, decl);
+          const b = (decl.fontWeight || o.fontWeight) === "bold";
+          const it = (decl.fontStyle || o.fontStyle) === "italic";
+          waits.push(loadFaces(co, b, it));
+          decl.fontFamily = cssFor(co, b, it, o.text || "");
+        }
+      await Promise.all(waits);
+    }
     if (orig && o.data.font === "orig" && orig.text && orig.w > 0) {
       measureCtx.font = `${o.fontStyle} ${o.fontWeight} ${orig.size || o.fontSize}px ${fam}`;
-      const natural = measureCtx.measureText(orig.text).width;
+      let natural = measureCtx.measureText(orig.text).width;
+      if (orig.runs) {
+        // Breite des Originals = Summe der Abschnitte, jeder in seiner Schrift
+        natural = 0;
+        for (const r of orig.runs) {
+          const ro = { ...orig, ...r };
+          await loadFaces(ro, r.bold, r.italic);
+          measureCtx.font = `${r.italic ? "italic" : "normal"} ${r.bold ? "bold" : "normal"} ${orig.size || o.fontSize}px ${cssFor(ro, r.bold, r.italic, orig.text)}`;
+          natural += measureCtx.measureText(r.text).width;
+        }
+      }
       const sx = natural > 0 ? orig.w / natural : 1;
       o.set({ scaleX: sx > 0.5 && sx < 1.6 && Math.abs(sx - 1) > 0.02 ? sx * (o.scaleY || 1) : o.scaleY || 1 });
     }
@@ -851,8 +916,18 @@
         if (name === "color" && o.data.orig) o.data.colorChanged = true;
         if (name === "size") o.set({ fontSize: Number(value) / (o.scaleY || 1) });
         if (name === "color") o.set({ fill: value });
-        if (name === "bold") o.set({ fontWeight: value ? "bold" : "normal" });
-        if (name === "italic") o.set({ fontStyle: value ? "italic" : "normal" });
+        if (name === "bold" || name === "italic") {
+          const key = name === "bold" ? "fontWeight" : "fontStyle";
+          const val = value ? name : "normal";
+          if (!signMode && o.isEditing && o.selectionStart !== o.selectionEnd) {
+            // nur die markierten Zeichen (z. B. ein Wort fett machen)
+            o.setSelectionStyles({ [key]: val }, o.selectionStart, o.selectionEnd);
+          } else {
+            o.set({ [key]: val });
+            // ganze Zeile: abweichende Zeichen-Stile dieser Art entfernen, damit es überall gilt
+            for (const line of Object.values(o.styles || {})) for (const decl of Object.values(line)) delete decl[key];
+          }
+        }
         if (o.data.orig && ["font", "bold", "italic", "size"].includes(name)) refreshTextFont(o, p);
       }
       if (["rect", "ellipse", "line", "draw"].includes(kind)) {
@@ -930,11 +1005,24 @@
     if (p.textLayerBuilt && !force) return;
     p.textLayerBuilt = true;
     if (!p.lines) p.lines = await extractLines(p);
-    // Kaum echter Text auf der Seite = Scan oder Foto → Zeilen per Texterkennung holen (einmal je Seite)
-    if (!signMode && p.src !== null && p.lines.reduce((n, l) => n + l.text.length, 0) < 25 && !p.scanTried) {
-      p.scanTried = true;
-      const ocr = await scanLines(p);
-      if (ocr) p.lines = ocr;
+    // Art der Seite bestimmt der Server (sichtbarer Text, großes Bild, unsichtbare OCR-Ebene).
+    // text → Zeilen aus der PDF; scan → Texterkennung; mixed → sichtbarer PDF-Text + Texterkennung für den Rest.
+    if (!signMode && p.src !== null && !p.scanTried) {
+      await loadFontInfo();
+      const info = state.pageInfo && state.pageInfo[p.src];
+      const chars = p.lines.reduce((n, l) => n + l.text.length, 0);
+      const kind = info ? info.kind : chars < 25 ? "scan" : "text";
+      if (kind !== "text") {
+        p.scanTried = true;
+        // Nur Zeilen behalten, die wirklich sichtbar sind – eine unsichtbare OCR-Ebene zu ändern
+        // würde den alten Text im Bild stehen lassen
+        const vis = (info && info.visibleBoxes) || [];
+        const hit = (l, b) => l.x < b[2] && l.x + l.w > b[0] && l.top < b[3] && l.top + l.h > b[1];
+        const keep = p.lines.filter((l) => vis.some((b) => hit(l, b)));
+        const ocr = (await scanLines(p)) || [];
+        const free = ocr.filter((o) => !keep.some((k) => hit(k, [o.boxX, o.boxY, o.boxX + o.boxW, o.boxY + o.boxH])));
+        p.lines = keep.concat(free);
+      }
     }
     const replaced = new Set(p.canvas.getObjects().filter((o) => o.data?.replacesLine !== undefined).map((o) => o.data.replacesLine));
     p.textLayer.innerHTML = "";
@@ -1000,6 +1088,7 @@
           fh: l.size,
           font: l.generic,
           style: { name: `scan:${l.family}`, family: l.family, generic: l.generic, bold: l.bold, italic: false },
+          runs: l.runs ? l.runs.map((r) => ({ text: r.text, style: { name: `scan:${l.family}`, family: l.family, generic: l.generic, bold: r.bold, italic: false } })) : null,
           // Klickfläche: umschließendes Rechteck der (evtl. leicht schrägen) Zeile
           boxX: Math.min(...xs),
           boxY: Math.min(...ys),
@@ -1016,6 +1105,17 @@
       toast(e.message || tr("Der Text auf dieser Seite konnte nicht erkannt werden."));
       return null;
     }
+  }
+
+  const sameStyle = (a, b) => (a.name || "") === (b.name || "") && Boolean(a.bold) === Boolean(b.bold) && Boolean(a.italic) === Boolean(b.italic);
+  /** Abschnitte wie der Zeilentext kürzen (Leerzeichen am Anfang/Ende weg); nur ein Abschnitt → keine Abschnitte */
+  function trimRuns(runs) {
+    if (!runs || runs.length < 2) return null;
+    const r = runs.map((x) => ({ ...x }));
+    r[0].text = r[0].text.replace(/^\s+/, "");
+    r[r.length - 1].text = r[r.length - 1].text.replace(/\s+$/, "");
+    const out = r.filter((x) => x.text.length);
+    return out.length > 1 ? out : null;
   }
 
   async function extractLines(p) {
@@ -1060,11 +1160,16 @@
         const needsSpace = gap > it.fh * 0.12 && !/\s$/.test(last.text) && !/^\s/.test(it.str);
         last.text += (needsSpace ? " " : "") + it.str;
         last.w = it.x + it.w - last.x;
+        // Abschnitte mit eigenem Stil (z. B. „Betrag:“ fett, Rest normal); Leerzeichen gehört zum vorigen Abschnitt
+        const prev = last.runs[last.runs.length - 1];
+        if (needsSpace) prev.text += " ";
+        if (sameStyle(prev.style, it.style)) prev.text += it.str;
+        else last.runs.push({ text: it.str, style: it.style });
       } else {
-        lines.push({ text: it.str, x: it.x, y: it.y, w: it.w, fh: it.fh, font: it.font, style: it.style });
+        lines.push({ text: it.str, x: it.x, y: it.y, w: it.w, fh: it.fh, font: it.font, style: it.style, runs: [{ text: it.str, style: it.style }] });
       }
     }
-    return lines.map((l) => ({ ...l, text: l.text.trim(), top: l.y - l.fh * 0.92, h: l.fh * 1.2 }));
+    return lines.map((l) => ({ ...l, text: l.text.trim(), runs: trimRuns(l.runs), top: l.y - l.fh * 0.92, h: l.fh * 1.2 }));
   }
 
   /** Textfarbe der Zeile: dunkelstes Pixel im gerenderten Hintergrund (Kantenglättung ist heller) */
@@ -1133,6 +1238,8 @@
     });
     const size = Math.round(ln.fh * 10) / 10;
     const orig = { src: p.src, x: ln.x, top: ln.top, w: ln.w, h: ln.h, text: ln.text, size, name: st.name || "", family: st.family || "", generic: st.generic || ln.font, bold: st.bold, italic: st.italic, color };
+    // Zeile mit gemischtem Stil (fettes Wort): Abschnitte fürs Export-Skript (Breite, Schriften) merken
+    if (ln.runs) orig.runs = ln.runs.map((r) => ({ text: r.text, ...runFont(r.style, ln.font) }));
     // Fabric dreht um die linke obere Ecke: die so setzen, dass die Grundlinie genau auf der schrägen Zeile liegt
     const ang = ln.scan ? ln.scan.angle || 0 : 0;
     const rad = (ang * Math.PI) / 180;
@@ -1140,6 +1247,15 @@
     const t = makeText(ln.x + d * Math.sin(rad), ln.y - d * Math.cos(rad), ln.text, { font: ln.font, size, color, bold: st.bold, italic: st.italic, orig });
     if (ang) t.set({ angle: ang });
     t.data.replacesLine = i;
+    if (orig.runs) {
+      let at = 0;
+      for (const r of orig.runs) {
+        const end = at + r.text.length;
+        if (r.bold !== Boolean(st.bold) || r.italic !== Boolean(st.italic) || (r.name && r.name !== orig.name))
+          t.setSelectionStyles({ fontWeight: r.bold ? "bold" : "normal", fontStyle: r.italic ? "italic" : "normal", plName: r.name || "" }, at, end);
+        at = end;
+      }
+    }
     // Schrift vom Server laden und gleiche Breite wie das Original (z. B. schmal gesetzte Adressen)
     await refreshTextFont(t, p);
     // Solange nichts geändert ist, bleibt der Originaltext sichtbar (neuer Text unsichtbar, nur Cursor/Auswahl)
@@ -1226,6 +1342,22 @@
               return { text: ln.text, x: o.left + dx * Math.cos(r) - dy * Math.sin(r), y: o.top + dx * Math.sin(r) + dy * Math.cos(r) };
             });
           }
+          // Zeichen mit eigenem Stil → Abschnitte je Zeile (fett/kursiv/Originalschrift)
+          const styled = o.styles && Object.values(o.styles).some((l) => Object.keys(l).length);
+          if (styled) {
+            lines = lines.map((ln, li) => {
+              const runs = [];
+              const chars = Array.from(o._textLines ? o._textLines[li] : ln.text);
+              chars.forEach((ch, ci) => {
+                const decl = (o.styles[li] && o.styles[li][ci]) || {};
+                const r = { bold: (decl.fontWeight || o.fontWeight) === "bold", italic: (decl.fontStyle || o.fontStyle) === "italic", name: decl.plName || "" };
+                const last = runs[runs.length - 1];
+                if (last && last.bold === r.bold && last.italic === r.italic && last.name === r.name) last.text += ch;
+                else runs.push({ text: ch, ...r });
+              });
+              return runs.length > 1 ? { ...ln, runs } : ln;
+            });
+          }
           const item = { type: "text", angle: o.angle || 0, lines, size: fs, hscale: o.scaleX / (o.scaleY || 1), font: o.data.font || "helv", bold: o.fontWeight === "bold", italic: o.fontStyle === "italic", color: colorOf(o.fill), opacity };
           if (o.data.orig) item.orig = { ...o.data.orig, keepColor: !o.data.colorChanged };
           items.push(item);
@@ -1286,7 +1418,7 @@
     state.exporting = true;
     const btn = $("[data-ed-download]");
     btn.disabled = true;
-    btn.querySelector("span").textContent = "Wird erstellt …";
+    btn.querySelector("span").textContent = tr("Wird erstellt …");
     try {
       const res = await fetch("/api/pro/export", { method: "POST", body: fd, credentials: "same-origin" });
       if (!res.ok) {
@@ -1345,7 +1477,7 @@
     state.exporting = true;
     const btn = $("[data-ed-download]");
     btn.disabled = true;
-    btn.querySelector("span").textContent = "Wird erstellt …";
+    btn.querySelector("span").textContent = tr("Wird erstellt …");
     try {
       const src = state.sourceBytes ? await L.PDFDocument.load(state.sourceBytes) : null;
       const out = await L.PDFDocument.create();

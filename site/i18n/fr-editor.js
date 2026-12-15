@@ -341,6 +341,7 @@ module.exports = {
     "Gescannte Seite – Text wird erkannt … (ca. 10–30 Sekunden)": "Page scannée – reconnaissance du texte … (environ 10 à 30 secondes)",
     "Der Text auf dieser Seite konnte nicht erkannt werden.": "Le texte de cette page n’a pas pu être reconnu.",
     "Text erkannt – klicke auf eine Zeile, um sie zu ändern.": "Texte reconnu – cliquez sur une ligne pour la modifier.",
-    "Auf dieser Seite wurde kein Text erkannt.": "Aucun texte n’a été trouvé sur cette page."
+    "Auf dieser Seite wurde kein Text erkannt.": "Aucun texte n’a été trouvé sur cette page.",
+    "Wird erstellt …": "Création …"
   }
 };

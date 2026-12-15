@@ -57,7 +57,12 @@ def original_style(doc, page, orig):
         for block in page.get_text("dict", clip=rect)["blocks"]:
             for line in block.get("lines", []):
                 for span in line.get("spans", []):
-                    if span.get("text", "").strip() and (best is None or len(span["text"]) > len(best["text"])):
+                    if not span.get("text", "").strip():
+                        continue
+                    # Zeile mit mehreren Schriften: die Schrift der Zeile (orig.name) hat Vorrang vor der längsten
+                    match = bool(orig.get("name")) and strip_subset(span.get("font", "")) == orig.get("name")
+                    best_match = best is not None and bool(orig.get("name")) and strip_subset(best.get("font", "")) == orig.get("name")
+                    if best is None or (match and not best_match) or (match == best_match and len(span["text"]) > len(best["text"])):
                         best = span
     except Exception:
         best = None
@@ -228,13 +233,56 @@ def style_of(name):
     return generic, bold, italic
 
 
+_name_cache = {}
+
+
+def font_by_name(doc, page, name):
+    """Eingebettete Schrift der Seite mit diesem Namen (für Abschnitte einer Zeile in einer anderen Schrift)."""
+    key = (id(page), name)
+    if key not in _name_cache:
+        buf = None
+        try:
+            for xref, ext, _type, basefont, *_ in page.get_fonts(full=True):
+                if strip_subset(basefont) == name and ext not in ("n/a", ""):
+                    usable = usable_font(doc, xref, basefont)
+                    buf = usable[0] if usable else None
+                    break
+        except Exception:
+            buf = None
+        _name_cache[key] = buf
+    return _name_cache[key]
+
+
+def run_item(item, run):
+    """Text-Element für einen Abschnitt: gleiches Element, aber Stil und ggf. Originalschrift des Abschnitts."""
+    it = dict(item)
+    it["bold"], it["italic"] = bool(run.get("bold")), bool(run.get("italic"))
+    orig = item.get("orig") or {}
+    name = run.get("name") or ""
+    if orig and name and name != orig.get("name"):
+        src = next((r for r in orig.get("runs") or [] if r.get("name") == name), None)
+        if src:
+            it["orig"] = {**orig, "name": name, "family": src.get("family", ""), "generic": src.get("generic", "helv"),
+                          "bold": bool(src.get("bold")), "italic": bool(src.get("italic"))}
+            buf = (item.get("_run_buffers") or {}).get(name)
+            it["_orig_style"] = {**(item.get("_orig_style") or {}), "buffer": buf}
+    return it
+
+
 def text_hscale(item, font):
     """Horizontale Skalierung: bei geänderten PDF-Zeilen so, dass der Originaltext genau seine alte Breite hätte."""
     orig = item.get("orig") or {}
     scale = num(item.get("hscale"), 1.0)
     if item.get("font") == "orig" and orig.get("text") and num(orig.get("w")) > 0:
         try:
-            natural = font.text_length(str(orig["text"]), fontsize=num(orig.get("size"), num(item.get("size"), 12)))
+            fs = num(orig.get("size"), num(item.get("size"), 12))
+            natural = font.text_length(str(orig["text"]), fontsize=fs)
+            if orig.get("runs"):
+                # Original mit gemischtem Stil: Breite = Summe der Abschnitte in ihrer jeweiligen Schrift
+                natural = 0
+                for r in orig["runs"][:200]:
+                    rf = text_font(run_item({**item, "bold": r.get("bold"), "italic": r.get("italic")}, r), str(r.get("text", "")))
+                    natural += rf.text_length(str(r.get("text", "")), fontsize=fs)
             if natural > 0:
                 scale = num(orig["w"]) / natural
         except Exception:
@@ -297,7 +345,20 @@ def draw_item(page, item, image_dir):
                 continue
             point = pymupdf.Point(num(line.get("x")), num(line.get("y")))
             writer = pymupdf.TextWriter(page.rect, opacity=opacity, color=color)
-            writer.append(point, text, font=font, fontsize=size)
+            runs = line.get("runs")
+            if isinstance(runs, list) and runs:
+                # Abschnitte nacheinander, jeder in seiner Schrift (z. B. „Betrag:“ fett, Rest normal);
+                # Streckung und Neigung wirken unten auf die ganze Zeile
+                x = point.x
+                for r in runs[:500]:
+                    rt = str(r.get("text", ""))[:2000]
+                    if not rt:
+                        continue
+                    rf = text_font(run_item(item, r), rt)
+                    writer.append(pymupdf.Point(x, point.y), rt, font=rf, fontsize=size)
+                    x += rf.text_length(rt, fontsize=size)
+            else:
+                writer.append(point, text, font=font, fontsize=size)
             angle = num(item.get("angle"), 0.0)
             mat = pymupdf.Matrix(hscale, 1) if abs(hscale - 1) > 0.02 else pymupdf.Matrix(1, 1)
             if abs(angle) > 0.01:
@@ -355,6 +416,23 @@ def paint_scan_covers(page, covers):
     So ist der alte Text wirklich weg (nicht nur verdeckt). Ohne passendes Bild: Viereck darüberzeichnen."""
     import io
     from PIL import Image, ImageDraw
+    # Unsichtbare OCR-Textebene (z. B. aus „OCR“) unter der alten Zeile ebenfalls entfernen – sonst findet die
+    # Suche noch den alten Text. Nur ein Streifen in der Zeilenmitte, damit Nachbarzeilen unberührt bleiben.
+    try:
+        n = 0
+        for c in covers:
+            pts = [(num(x), num(y)) for x, y in c.get("points", [])[:8]]
+            if len(pts) < 3:
+                continue
+            x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+            y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+            h = y1 - y0
+            page.add_redact_annot(pymupdf.Rect(x0, y0 + 0.4 * h, x1, y0 + 0.6 * h), fill=False, cross_out=False)
+            n += 1
+        if n:
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+    except Exception as e:
+        print(f"scan-text: {e}", file=sys.stderr)
     best = None
     for info in page.get_image_info(xrefs=True):
         r = pymupdf.Rect(info["bbox"])
@@ -423,6 +501,8 @@ def main():
             for item in p.get("items", [])[:5000]:
                 if item.get("type") == "text" and isinstance(item.get("orig"), dict):
                     item["_orig_style"] = original_style(src, src[int(index)], item["orig"])
+                    item["_run_buffers"] = {r.get("name"): font_by_name(src, src[int(index)], r.get("name"))
+                                            for r in (item["orig"].get("runs") or [])[:50] if r.get("name")}
 
         # 2b) Inhalte in den markierten Bereichen wirklich löschen
         # Geänderte Zeilen: nur den Text entfernen (Bilder, Linien und Nachbarzeilen bleiben unberührt)

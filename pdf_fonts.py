@@ -19,6 +19,37 @@ MAX_PAGES = 500
 MAX_EMBED = 3 * 1024 * 1024  # größere eingebettete Schriften nicht an den Browser schicken
 
 
+def classify(page):
+    """Art der Seite, damit der Editor weiß, wie er Text ändern kann:
+    text  = echter, sichtbarer Text (normale PDF)
+    scan  = Seite ist im Wesentlichen ein Bild (Scan/Foto) – auch mit unsichtbarer OCR-Textebene
+    mixed = großes Bild UND sichtbarer Text (z. B. Scan mit getipptem Kopf oder digitalem Stempel)
+    Dazu die Rechtecke des sichtbaren Texts: unsichtbarer OCR-Text darf nie „geändert“ werden,
+    sonst bliebe der alte Text im Bild stehen."""
+    area = abs(page.rect) or 1
+    cover = 0.0
+    try:
+        for info in page.get_image_info():
+            cover += abs(pymupdf.Rect(info["bbox"]) & page.rect)
+    except Exception:
+        pass
+    visible, invisible, boxes = 0, 0, []
+    try:
+        for tr in page.get_texttrace():
+            n = sum(1 for c in tr["chars"] if c[0] > 32)
+            if tr.get("type") == 3 or tr.get("opacity", 1) == 0:
+                invisible += n
+            else:
+                visible += n
+                if n and len(boxes) < 3000:
+                    boxes.append([round(v, 1) for v in tr["bbox"]])
+    except Exception:
+        visible = len(page.get_text("text").strip())
+    image_page = cover / area > 0.5
+    kind = "text" if not image_page else ("scan" if visible < 25 else "mixed")
+    return {"kind": kind, "invisibleText": invisible > 0, "visibleBoxes": boxes if kind != "text" else []}
+
+
 def main():
     in_path, out_path = sys.argv[1:3]
     doc = pymupdf.open(in_path)
@@ -44,8 +75,9 @@ def main():
                     if path:
                         info["fallback"][f"{'bold' if b else 'normal'}-{'italic' if i else 'normal'}"] = path
             fonts[name] = info
+    pages = [classify(page) for page in doc.pages(0, min(doc.page_count, MAX_PAGES))]
     with open(out_path, "w", encoding="utf-8") as fh:
-        json.dump({"fonts": fonts}, fh)
+        json.dump({"fonts": fonts, "pages": pages}, fh)
     return 0
 
 

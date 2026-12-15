@@ -93,11 +93,20 @@ def group_lines(words, mh):
     return lines
 
 
-def features(prep, box):
-    """Merkmale einer Zeile für die Gruppierung: Tintenhöhe der Großbuchstaben/Oberlängen, Strichstärke, Breite je Zeichen."""
+def features(prep, box, words):
+    """Merkmale einer Zeile für die Gruppierung: Höhe und Strichstärke. Die Strichstärke ist der Median über die
+    Wörter – ein einzelnes fettes Wort („Hinweis:“) soll die Zeile nicht in eine andere Gruppe schieben."""
     x0, y0, x1, y1 = box
-    m = ink_mask(prep[y0:y1, x0:x1])
-    return {"sw": stroke_width(m), "h": float(y1 - y0)}
+    sws = []
+    for wx0, wy0, wx1, wy1, _t in words:
+        m = ink_mask(prep[wy0:wy1, wx0:wx1])
+        if m.sum() > 20:
+            sws.append(stroke_width(m))
+    sw = sorted(sws)[len(sws) // 2] if sws else stroke_width(ink_mask(prep[y0:y1, x0:x1]))
+    # Schriftgröße statt Zeilenhöhe: eine Zeile ohne Unterlängen (g, p, y …) ist sonst kleiner als ihre Nachbarn
+    ems = [(wy1 - wy0) / pdf_ai._em_factor(t) for wx0, wy0, wx1, wy1, t in words if t.strip()]
+    h = sorted(ems)[len(ems) // 2] if ems else float(y1 - y0)
+    return {"sw": sw, "h": float(h)}
 
 
 def cluster(lines):
@@ -143,8 +152,9 @@ def prepare(img_path, page_w, page_h, lang, work):
             if not re.search(r"\w", text):
                 continue
             box = [min(w["x0"] for w in ws), min(w["y0"] for w in ws), max(w["x1"] for w in ws), max(w["y1"] for w in ws)]
-            ln = {"id": f"l{len(lines)}", "text": text, "box": box, "conf": min(w["conf"] for w in ws)}
-            ln["feat"] = features(prep, box)
+            ln = {"id": f"l{len(lines)}", "text": text, "box": box, "conf": min(w["conf"] for w in ws),
+                  "words": [[w["x0"], w["y0"], w["x1"], w["y1"], w["text"]] for w in ws]}
+            ln["feat"] = features(prep, box, ln["words"])
             lines.append(ln)
     groups = cluster(lines) if lines else []
     np.save(os.path.join(work, "prep.npy"), prep.astype(np.uint8))
@@ -246,6 +256,52 @@ def score(crop_mask, path, text):
     return s, {"k": k, "box": box, "r": r}
 
 
+def word_runs(prep, ln, line_bold, family):
+    """Fette einzelne Wörter in einer Zeile: jedes Wort normal und fett in der Schrift der Zeile rendern und mit
+    dem Scan vergleichen (fette Schrift ist dicker UND breiter). Vorsichtig – im Zweifel bekommt das Wort den Stil
+    der Zeile. Rückgabe: [{"text", "bold"}] oder None."""
+    words = ln.get("words") or []
+    tokens = ln["text"].split(" ")
+    if len(words) < 2 or len(tokens) != len(words):
+        return None  # KI hat die Wörter verändert → Zuordnung unsicher
+    reg, bld = font_file(family, False), font_file(family, True)
+    if not reg or not bld:
+        return None
+    # diff > 0: Wort sieht eher fett aus. Entscheidend ist der Abstand zum Rest der Zeile – auf unscharfen Fotos
+    # liegen alle Werte nah beieinander, dann bleibt die Zeile einheitlich.
+    diffs = []
+    for (x0, y0, x1, y1, _t), tok in zip(words, tokens):
+        if len(re.sub(r"\W", "", tok)) < 3 and not (len(re.sub(r"\W", "", tok)) == 2 and tok.isupper()):
+            diffs.append(None)  # kurze Wörter: zu wenig Tinte für ein sicheres Urteil
+            continue
+        pad = max(1, (y1 - y0) // 8)
+        m = ink_mask(prep[max(0, y0 - pad): y1 + pad, max(0, x0 - pad): x1 + pad])
+        diffs.append(score(m, bld[1], tok)[0] - score(m, reg[1], tok)[0])
+    valid = sorted(d for d in diffs if d is not None)
+    if len(valid) < 2:
+        return None
+    med = valid[len(valid) // 2]
+    flags = [None if d is None else True if d > 0.15 and d - med > 0.35 else False if d < -0.15 and med - d > 0.35 else None for d in diffs]
+    # Was nicht klar abweicht, hat den Stil der Mehrheit; ist die Mehrheit fett, sind die dünnen Wörter normal
+    base = line_bold
+    if flags.count(True) > len(flags) / 2:
+        base = True
+    bold = [f if f is not None else base for f in flags]
+    if all(b == bold[0] for b in bold):
+        return None
+    runs = []
+    for i, (tok, b) in enumerate(zip(tokens, bold)):
+        piece = tok if i == 0 else " " + tok
+        if runs and runs[-1]["bold"] == b:
+            runs[-1]["text"] += piece
+        else:
+            if runs and piece.startswith(" "):  # Leerzeichen gehört zum vorigen Stück
+                runs[-1]["text"] += " "
+                piece = piece[1:]
+            runs.append({"text": piece, "bold": b})
+    return runs
+
+
 def finish(work, ai_path, out_path):
     with open(os.path.join(work, "prep.json"), encoding="utf-8") as fh:
         P = json.load(fh)
@@ -335,6 +391,17 @@ def finish(work, ai_path, out_path):
         _, name, path, bold, info = best
         k, (bx0, by0, bx1, by1), r = info["k"], info["box"], info["r"]
         size_px = 100 * k
+        # Größe genauer aus einzelnen Wörtern: über eine lange Zeile macht eine Rest-Schräglage von 0,1–0,2°
+        # die Zeile ein paar Pixel höher, ein einzelnes Wort kaum
+        ks = []
+        for wx0, wy0, wx1, wy1, wt in ln.get("words") or []:
+            if len(re.sub(r"\W", "", wt)) >= 3 and len(ln.get("words")) == len(ln["text"].split(" ")):
+                wm = ink_mask(prep[max(0, wy0 - 2): wy1 + 2, max(0, wx0 - 2): wx1 + 2])
+                wr, wb = render(path, wt), ink_box(wm)
+                if wr and wb and wr["h"] > 2:
+                    ks.append((wb[3] - wb[1]) / wr["h"])
+        if len(ks) >= 2:
+            size_px = 100 * sorted(ks)[len(ks) // 2]
         # Grundlinie und linker Rand aus der Lage der gerenderten Tinte
         base_x = ox0 + bx0 - r["left"] * k
         base_y = oy0 + by0 - r["top"] * k
@@ -360,6 +427,7 @@ def finish(work, ai_path, out_path):
             "cover": cover, "family": name, "bold": bool(bold),
             "generic": "cour" if re.search(r"mono|courier", name, re.I) else "tiro" if re.search(r"serif|times|caladea|georgia|garamond|bonum|termes|charter|gelasio|lora", name, re.I) and not re.search(r"sans", name, re.I) else "helv",
             "ink": hexcolor(inkc), "paper": hexcolor(paper),
+            "runs": word_runs(prep, ln, bool(bold), name),
         })
     # Gleiche Schrift und fast gleiche Größe = meist dieselbe Schriftgröße: kleine Messschwankungen glätten
     for key in {(o["family"], o["bold"]) for o in out}:
