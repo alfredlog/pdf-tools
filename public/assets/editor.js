@@ -12,6 +12,12 @@
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.js";
 
+  // Übersetzung: Texte kommen über window.PL_T (EN/FR), sonst bleibt der deutsche Text
+  const tr = (text, vars) => {
+    const d = window.PL_T || {};
+    const out = d[text] != null ? d[text] : text;
+    return vars ? out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m)) : out;
+  };
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => Array.from(root.querySelectorAll(s));
   const stages = { pick: $(".stage--pick"), editor: $(".stage--editor"), busy: $(".stage--busy") };
@@ -225,14 +231,14 @@
   // Dokument öffnen / neu anlegen
   // ---------------------------------------------------------------------------
   async function openFile(file) {
-    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return toast("Bitte wähle eine PDF-Datei aus.");
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return toast(tr("Bitte wähle eine PDF-Datei aus."));
     const bytes = new Uint8Array(await file.arrayBuffer());
     try {
       await loadDocument({ sourceBytes: bytes, sourceName: file.name });
     } catch (e) {
       console.error(e);
       show("pick");
-      toast(e && e.name === "PasswordException" ? "Diese PDF ist passwortgeschützt. Entsperre sie zuerst mit „PDF entsperren“." : "Die PDF konnte nicht geöffnet werden.");
+      toast(e && e.name === "PasswordException" ? tr("Diese PDF ist passwortgeschützt. Entsperre sie zuerst mit „PDF entsperren“.") : tr("Die PDF konnte nicht geöffnet werden."));
     }
   }
 
@@ -289,8 +295,8 @@
     el.innerHTML = `<div class="ed-page__head">
         <span class="ed-page__num"></span>
         <span class="ed-page__btns">
-          <button type="button" class="btn btn--link btn--sm" data-page-add>+ Leere Seite danach</button>
-          <button type="button" class="btn btn--link btn--sm" data-page-del>Seite löschen</button>
+          <button type="button" class="btn btn--link btn--sm" data-page-add>${tr("+ Leere Seite danach")}</button>
+          <button type="button" class="btn btn--link btn--sm" data-page-del>${tr("Seite löschen")}</button>
         </span>
       </div>
       <div class="ed-page__stage">
@@ -381,7 +387,7 @@
 
   function renumber() {
     state.pages.forEach((p, i) => {
-      p.el.querySelector(".ed-page__num").textContent = `Seite ${i + 1} von ${state.pages.length}`;
+      p.el.querySelector(".ed-page__num").textContent = tr("Seite {i} von {n}", { i: i + 1, n: state.pages.length });
       p.el.querySelector("[data-page-del]").hidden = state.pages.length === 1;
     });
   }
@@ -398,7 +404,7 @@
     }
     if (e.target.closest("[data-page-del]")) {
       if (state.pages.length === 1) return;
-      if (p.canvas.getObjects().length && !confirm("Diese Seite enthält Änderungen. Wirklich löschen?")) return;
+      if (p.canvas.getObjects().length && !confirm(tr("Diese Seite enthält Änderungen. Wirklich löschen?"))) return;
       observer.unobserve(p.el);
       p.canvas.dispose();
       p.el.remove();
@@ -428,20 +434,20 @@
   // Werkzeuge
   // ---------------------------------------------------------------------------
   const HINTS = {
-    select: "Klicke ein Element an, um es zu verschieben, zu vergrößern oder zu ändern.",
-    edittext: "Klicke auf eine Textzeile der PDF, um sie zu ändern. Der alte Text wird beim Speichern endgültig entfernt.",
-    text: "Klicke auf die Seite, um Text einzufügen.",
-    rect: "Ziehe ein Rechteck auf der Seite auf.",
-    ellipse: "Ziehe einen Kreis oder eine Ellipse auf.",
-    line: "Ziehe eine Linie.",
-    draw: "Zeichne frei mit Maus oder Finger – z. B. deine Unterschrift.",
-    highlight: "Ziehe über den Bereich, der markiert werden soll.",
-    whiteout: "Ziehe über einen Bereich, um ihn weiß zu überdecken. Der Inhalt darunter bleibt in der Datei.",
-    redact: "Ziehe über einen Bereich. Text, Bilder und Grafiken darin werden beim Speichern endgültig gelöscht.",
+    select: tr("Klicke ein Element an, um es zu verschieben, zu vergrößern oder zu ändern."),
+    edittext: tr("Klicke auf eine Textzeile der PDF, um sie zu ändern. Der alte Text wird beim Speichern endgültig entfernt."),
+    text: tr("Klicke auf die Seite, um Text einzufügen."),
+    rect: tr("Ziehe ein Rechteck auf der Seite auf."),
+    ellipse: tr("Ziehe einen Kreis oder eine Ellipse auf."),
+    line: tr("Ziehe eine Linie."),
+    draw: tr("Zeichne frei mit Maus oder Finger – z. B. deine Unterschrift."),
+    highlight: tr("Ziehe über den Bereich, der markiert werden soll."),
+    whiteout: tr("Ziehe über einen Bereich, um ihn weiß zu überdecken. Der Inhalt darunter bleibt in der Datei."),
+    redact: tr("Ziehe über einen Bereich. Text, Bilder und Grafiken darin werden beim Speichern endgültig gelöscht."),
   };
   if (signMode) {
-    HINTS.select = "Klicke auf „Unterschrift“, um zu unterschreiben. Ziehe Elemente an die richtige Stelle, die Ecken ändern die Größe.";
-    HINTS.text = "Klicke auf die Seite, um Text einzufügen – z. B. Ort und Datum.";
+    HINTS.select = tr("Klicke auf „Unterschrift“, um zu unterschreiben. Ziehe Elemente an die richtige Stelle, die Ecken ändern die Größe.");
+    HINTS.text = tr("Klicke auf die Seite, um Text einzufügen – z. B. Ort und Datum.");
   }
 
   function setTool(tool) {
@@ -516,7 +522,7 @@
     }
   }
 
-  function makeText(x, y, text = "Text eingeben", opts = {}) {
+  function makeText(x, y, text = tr("Text eingeben"), opts = {}) {
     const font = opts.font || defaults.font;
     return new fabric.IText(text, {
       left: x,
@@ -791,7 +797,7 @@
         opt.value = "orig";
         sel.prepend(opt);
       }
-      opt.textContent = `Original: ${o.data.orig.family || "PDF-Schrift"}`;
+      opt.textContent = tr("Original: {f}", { f: o.data.orig.family || tr("PDF-Schrift") });
     } else if (opt) {
       opt.remove();
     }
@@ -905,8 +911,8 @@
       b.style.top = ln.top * s + "px";
       b.style.width = ln.w * s + "px";
       b.style.height = ln.h * s + "px";
-      b.title = "Text ändern";
-      b.setAttribute("aria-label", `Text ändern: ${ln.text}`);
+      b.title = tr("Text ändern");
+      b.setAttribute("aria-label", tr("Text ändern") + ": " + ln.text);
       b.addEventListener("click", () => replaceLine(p, i));
       p.textLayer.appendChild(b);
     });
@@ -1164,12 +1170,14 @@
         }
         if (res.status === 401) return openModal("auth");
         if (res.status === 402) return openModal("plans");
-        throw new Error(data.error || "Die PDF konnte nicht erstellt werden.");
+        throw new Error(data.error || tr("Die PDF konnte nicht erstellt werden."));
       }
       const blob = await res.blob();
       const cd = res.headers.get("Content-Disposition") || "";
       const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
-      const name = star ? decodeURIComponent(star[1]) : (cd.match(/filename="?([^";]+)"?/i) || [])[1] || "dokument.pdf";
+      const rawName = star ? decodeURIComponent(star[1]) : (cd.match(/filename="?([^";]+)"?/i) || [])[1] || "dokument.pdf";
+      // Der Server benennt auf Deutsch („_bearbeitet“, „Neues_Dokument“) – hier in die Sprache der Seite übersetzen
+      const name = rawName.replace(/_bearbeitet\.pdf$/i, `_${tr("bearbeitet")}.pdf`).replace(/^Neues_Dokument\.pdf$/, `${tr("Neues_Dokument")}.pdf`);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -1179,9 +1187,9 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       state.dirty = false;
       await clearDraft();
-      toast("Fertig! Deine PDF wird heruntergeladen.");
+      toast(tr("Fertig! Deine PDF wird heruntergeladen."));
     } catch (e) {
-      toast(e.message || "Die PDF konnte nicht erstellt werden.");
+      toast(e.message || tr("Die PDF konnte nicht erstellt werden."));
     } finally {
       state.exporting = false;
       btn.disabled = false;
@@ -1201,7 +1209,7 @@
 
   async function exportInBrowser() {
     const L = window.PDFLib;
-    if (!L) return toast("Die Seite ist noch nicht vollständig geladen. Bitte versuche es gleich noch einmal.");
+    if (!L) return toast(tr("Die Seite ist noch nicht vollständig geladen. Bitte versuche es gleich noch einmal."));
     state.pages.forEach((p) => {
       const o = p.canvas.getActiveObject();
       if (o && o.isEditing) o.exitEditing();
@@ -1275,16 +1283,16 @@
       const bytes = await out.save();
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      a.download = `${(state.sourceName || "Dokument").replace(/\.pdf$/i, "")}_unterschrieben.pdf`;
+      a.download = `${(state.sourceName || tr("Dokument")).replace(/\.pdf$/i, "")}_${tr("unterschrieben")}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       state.dirty = false;
-      toast(skipped ? "Fertig! Einige Sonderzeichen im Text wurden weggelassen." : "Fertig! Deine unterschriebene PDF wird heruntergeladen.");
+      toast(skipped ? tr("Fertig! Einige Sonderzeichen im Text wurden weggelassen.") : tr("Fertig! Deine unterschriebene PDF wird heruntergeladen."));
     } catch (e) {
       console.error(e);
-      toast(/encrypt/i.test(e.message || "") ? "Diese PDF ist verschlüsselt. Entsperre sie zuerst mit „PDF entsperren“." : "Die PDF konnte nicht erstellt werden.");
+      toast(/encrypt/i.test(e.message || "") ? tr("Diese PDF ist verschlüsselt. Entsperre sie zuerst mit „PDF entsperren“.") : tr("Die PDF konnte nicht erstellt werden."));
     } finally {
       state.exporting = false;
       btn.disabled = false;
@@ -1428,7 +1436,7 @@
       setPen(false);
       sig.classList.toggle("sig--full", on);
       fullBtn.setAttribute("aria-pressed", String(on));
-      sig.querySelector("[data-sig-full-label]").textContent = on ? "Fertig" : "Großes Feld";
+      sig.querySelector("[data-sig-full-label]").textContent = on ? tr("Fertig") : tr("Großes Feld");
       if (on) {
         // Echtes Vollbild + Querformat, wo der Browser es erlaubt (Android). iPhone: nur das große Feld.
         try { if (sig.requestFullscreen && !document.fullscreenElement) await sig.requestFullscreen({ navigationUI: "hide" }); } catch (_) {}
@@ -1545,7 +1553,7 @@
       const pv = sig.querySelector("[data-sig-preview]");
       pv.hidden = !uploaded;
       if (uploaded) pv.src = uploaded;
-      else toast("Auf dem Foto wurde keine Unterschrift erkannt.");
+      else toast(tr("Auf dem Foto wurde keine Unterschrift erkannt."));
     });
 
     function insertSignature(url) {
@@ -1574,7 +1582,7 @@
     sig.querySelector("[data-sig-insert]").addEventListener("click", async () => {
       setPen(false);
       const url = tab === "draw" ? (strokes ? trimmed(pad, false) : null) : tab === "type" ? await typedSignature() : uploaded;
-      if (!url) return toast(tab === "draw" ? "Bitte unterschreibe zuerst im Feld." : tab === "type" ? "Bitte tippe zuerst deinen Namen ein." : "Bitte wähle zuerst ein Foto deiner Unterschrift aus.");
+      if (!url) return toast(tab === "draw" ? tr("Bitte unterschreibe zuerst im Feld.") : tab === "type" ? tr("Bitte tippe zuerst deinen Namen ein.") : tr("Bitte wähle zuerst ein Foto deiner Unterschrift aus."));
       if (sig.querySelector("[data-sig-remember]").checked) {
         try {
           localStorage.setItem(SIG_KEY, url);
@@ -1621,7 +1629,7 @@
   if (window.PL) {
     PL.bindAuth(modal.querySelector('[data-modal-view="auth"]'), async (user) => {
       document.querySelectorAll("[data-account]").forEach((a) => {
-        a.textContent = "Mein Konto";
+        a.textContent = tr("Mein Konto");
         a.href = "/konto.html";
       });
       if (user.access.active) {
@@ -1721,10 +1729,10 @@
         await loadDocument({ sourceBytes: draft.sourceBytes, sourceName: draft.sourceName, pages: draft.pages });
         state.dirty = true;
         if (user && user.access.active) {
-          toast("Freigeschaltet! Deine PDF wird jetzt erstellt.");
+          toast(tr("Freigeschaltet! Deine PDF wird jetzt erstellt."));
           exportPdf();
         } else if (params.get("checkout") === "cancel") {
-          toast("Zahlung abgebrochen. Deine Bearbeitung ist noch da.");
+          toast(tr("Zahlung abgebrochen. Deine Bearbeitung ist noch da."));
         }
         return;
       }

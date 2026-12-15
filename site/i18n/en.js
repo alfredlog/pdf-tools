@@ -2,6 +2,7 @@
 module.exports = {
   ui: {
     ...require("./en-slides").ui,
+    ...require("./en-editor").ui,
     ...require("./en-workflow").ui,
     ...require("./en-cvform").ui,
     ...require("./en-hub"),
@@ -111,11 +112,12 @@ module.exports = {
     erechnung: { name: "E-invoicing", short: "E-invoice" },
     briefe: { name: "Letters & templates", short: "Letters" },
   },
-  tools: { ...require("./en-tools"), ...require("./en-cvtools"), "pdf-formular-ausfuellen": require("./en-form").tool, "e-rechnung-erstellen": require("./en-invoice").tool, musterbrief: require("./en-letter").tool, ...require("./en-extra").tools, "pdf-to-powerpoint": require("./en-slides").tool, "pdf-automatisieren": require("./en-workflow").tool },
-  articles: { ...require("./en-articles"), "pdf-formular-ausfuellen": require("./en-form").article, "e-rechnung-erstellen": require("./en-invoice").article, musterbrief: require("./en-letter").article, ...require("./en-extra").articles, "pdf-to-powerpoint": require("./en-slides").article, "pdf-automatisieren": require("./en-workflow").article },
+  tools: { ...require("./en-tools"), ...require("./en-cvtools"), "pdf-formular-ausfuellen": require("./en-form").tool, "e-rechnung-erstellen": require("./en-invoice").tool, musterbrief: require("./en-letter").tool, ...require("./en-extra").tools, "pdf-to-powerpoint": require("./en-slides").tool, "pdf-automatisieren": require("./en-workflow").tool, ...require("./en-editor").tools },
+  articles: { ...require("./en-articles"), "pdf-formular-ausfuellen": require("./en-form").article, "e-rechnung-erstellen": require("./en-invoice").article, musterbrief: require("./en-letter").article, ...require("./en-extra").articles, "pdf-to-powerpoint": require("./en-slides").article, "pdf-automatisieren": require("./en-workflow").article, ...require("./en-editor").articles },
   landings: require("./en-landings"),
   js: {
     ...require("./en-slides").js,
+    ...require("./en-editor").js,
     ...require("./en-workflow").js,
     ...require("./en-cvform").js,
     ...require("./en-cvjs"),

@@ -17,7 +17,7 @@ const LANGS = ["de", "en", "fr"];
 const LANG_NAMES = { de: "Deutsch", en: "English", fr: "Français" };
 const LOCALES = { de: "de_DE", en: "en_US", fr: "fr_FR" };
 // Werkzeuge mit eigener, großer Oberfläche werden in einer späteren Phase übersetzt; bis dahin verlinken /en/ und /fr/ auf die deutsche Seite
-const NOT_YET = new Set(["editor"]);
+const NOT_YET = new Set([]);
 let LANG = "de";
 const MISSING = new Set();
 function T(text, vars) {
@@ -1834,102 +1834,102 @@ function editorWorkspace(t) {
   const sign = Boolean(t.ui.sign);
   const P = config.pricing;
   const notice = sign
-    ? `<p class="privacy">${ICON.device}<span><strong>Im Browser:</strong> Deine PDF wird nicht hochgeladen. Kostenlos und ohne Konto.</span></p>`
+    ? `<p class="privacy">${ICON.device}<span>${T("<strong>Im Browser:</strong> Deine PDF wird nicht hochgeladen. Kostenlos und ohne Konto.")}</span></p>`
     : FREE
-      ? `<p class="privacy">${ICON.device}<span><strong>Kostenlos:</strong> Bearbeiten und Herunterladen ohne Konto und ohne Wasserzeichen.</span></p>`
-      : `<p class="privacy">${ICON.device}<span><strong>Pro-Werkzeug:</strong> Bearbeiten geht ohne Konto. Zum Herunterladen brauchst du ein Konto: ${P.trialDays} Tage gratis, danach ${P.pro}/Monat oder ${P.daypass} Tagespass. <a href="/preise.html">Preise</a></span></p>`;
+      ? `<p class="privacy">${ICON.device}<span>${T("<strong>Kostenlos:</strong> Bearbeiten und Herunterladen ohne Konto und ohne Wasserzeichen.")}</span></p>`
+      : `<p class="privacy">${ICON.device}<span>${T("<strong>Pro-Werkzeug:</strong> Bearbeiten geht ohne Konto. Zum Herunterladen brauchst du ein Konto: {trial} Tage gratis, danach {price}/Monat oder {day} Tagespass. <a href=\"/preise.html\">Preise</a>", { trial: P.trialDays, price: P.pro, day: P.daypass })}</span></p>`;
   const toolButtons = sign
-    ? `${edTool("select", "Auswählen")}
-          ${edTool("sign", "Unterschrift")}
-          ${edTool("text", "Text / Datum")}
-          ${edTool("image", "Bild")}`
-    : `${edTool("select", "Auswählen")}
-          ${edTool("edittext", "Text ändern", " data-needs-source hidden")}
-          ${edTool("text", "Text")}
-          ${edTool("image", "Bild")}
-          ${edTool("rect", "Rechteck")}
-          ${edTool("ellipse", "Kreis")}
-          ${edTool("line", "Linie")}
-          ${edTool("draw", "Zeichnen")}
-          ${edTool("highlight", "Markieren")}
-          ${edTool("whiteout", "Überdecken")}
-          ${edTool("redact", "Entfernen")}`;
+    ? `${edTool("select", T("Auswählen"))}
+          ${edTool("sign", T("Unterschrift"))}
+          ${edTool("text", T("Text / Datum"))}
+          ${edTool("image", T("Bild"))}`
+    : `${edTool("select", T("Auswählen"))}
+          ${edTool("edittext", T("Text ändern"), " data-needs-source hidden")}
+          ${edTool("text", T("Text"))}
+          ${edTool("image", T("Bild"))}
+          ${edTool("rect", T("Rechteck"))}
+          ${edTool("ellipse", T("Kreis"))}
+          ${edTool("line", T("Linie"))}
+          ${edTool("draw", T("Zeichnen"))}
+          ${edTool("highlight", T("Markieren"))}
+          ${edTool("whiteout", T("Überdecken"))}
+          ${edTool("redact", T("Entfernen"))}`;
   return `<section class="editor tool tool--edit" data-editor data-start="${t.ui.start}"${sign ? " data-sign" : ""} aria-label="${esc(t.name)}">
     <div class="stage stage--pick"${blank ? " hidden" : ""}>
       <div class="drop" data-drop>
         ${toolIcon(t, 56)}
         <label class="btn btn--primary btn--lg drop__btn">
-          ${ICON.upload}<span>PDF auswählen</span>
+          ${ICON.upload}<span>${T("PDF auswählen")}</span>
           <input type="file" class="visually-hidden" accept=".pdf,application/pdf" data-ed-open>
         </label>
-        <p class="drop__or">oder PDF hierher ziehen</p>
-        ${sign ? "" : `<p class="drop__hint">Oder <button type="button" class="btn--inline" data-ed-blank>mit einer leeren Seite beginnen</button></p>`}
+        <p class="drop__or">${T("oder PDF hierher ziehen")}</p>
+        ${sign ? "" : `<p class="drop__hint">${T("Oder")} <button type="button" class="btn--inline" data-ed-blank>${T("mit einer leeren Seite beginnen")}</button></p>`}
       </div>
       ${notice}
     </div>
 
     <div class="stage stage--editor"${blank ? "" : " hidden"}>
-      <div class="ed-bar" role="toolbar" aria-label="Werkzeuge">
+      <div class="ed-bar" role="toolbar" aria-label="${esc(T("Werkzeuge"))}">
         <div class="ed-tools">
           ${toolButtons}
         </div>
         <div class="ed-actions">
-          <button type="button" class="ed-tool ed-tool--icon" data-ed-undo title="Rückgängig (Strg+Z)" disabled>${edIcon("undo")}<span class="visually-hidden">Rückgängig</span></button>
-          <button type="button" class="btn btn--primary" data-ed-download>${edIcon("download")}<span>Herunterladen</span></button>
+          <button type="button" class="ed-tool ed-tool--icon" data-ed-undo title="${esc(T("Rückgängig (Strg+Z)"))}" disabled>${edIcon("undo")}<span class="visually-hidden">${T("Rückgängig")}</span></button>
+          <button type="button" class="btn btn--primary" data-ed-download>${edIcon("download")}<span>${T("Herunterladen")}</span></button>
         </div>
       </div>
 
       <div class="ed-props" data-ed-props>
-        <p class="ed-hint" data-ed-hint>Wähle ein Werkzeug oder klicke ein Element an.</p>
+        <p class="ed-hint" data-ed-hint>${T("Wähle ein Werkzeug oder klicke ein Element an.")}</p>
         <div class="ed-group" data-group="text" hidden>
-          <label>Schrift <select data-prop="font">
+          <label>${T("Schrift")} <select data-prop="font">
             <option value="helv">Helvetica</option><option value="tiro">Times</option><option value="cour">Courier</option>
           </select></label>
-          <label>Größe <input type="number" data-prop="size" min="4" max="200" value="16"></label>
-          <label class="ed-color">Farbe <input type="color" data-prop="color" value="#16213d"></label>
-          <button type="button" class="ed-toggle" data-prop="bold" aria-pressed="false" title="Fett"><b>F</b></button>
-          <button type="button" class="ed-toggle" data-prop="italic" aria-pressed="false" title="Kursiv"><i>K</i></button>
+          <label>${T("Größe")} <input type="number" data-prop="size" min="4" max="200" value="16"></label>
+          <label class="ed-color">${T("Farbe")} <input type="color" data-prop="color" value="#16213d"></label>
+          <button type="button" class="ed-toggle" data-prop="bold" aria-pressed="false" title="${esc(T("Fett"))}"><b>${T("F")}</b></button>
+          <button type="button" class="ed-toggle" data-prop="italic" aria-pressed="false" title="${esc(T("Kursiv"))}"><i>${T("K")}</i></button>
         </div>
         <div class="ed-group" data-group="shape" hidden>
-          <label class="ed-color">Linie <input type="color" data-prop="stroke" value="#1e2f6b"></label>
-          <label class="ed-color" data-fill-wrap>Füllung <input type="color" data-prop="fill" value="#ffffff"></label>
-          <label class="ed-check" data-fill-wrap><input type="checkbox" data-prop="nofill" checked> ohne Füllung</label>
-          <label>Stärke <input type="number" data-prop="strokeWidth" min="0" max="40" value="2"></label>
+          <label class="ed-color">${T("Linie")} <input type="color" data-prop="stroke" value="#1e2f6b"></label>
+          <label class="ed-color" data-fill-wrap>${T("Füllung")} <input type="color" data-prop="fill" value="#ffffff"></label>
+          <label class="ed-check" data-fill-wrap><input type="checkbox" data-prop="nofill" checked> ${T("ohne Füllung")}</label>
+          <label>${T("Stärke")} <input type="number" data-prop="strokeWidth" min="0" max="40" value="2"></label>
         </div>
         <div class="ed-group" data-group="opacity" hidden>
-          <label>Deckkraft <input type="range" data-prop="opacity" min="10" max="100" value="100"></label>
+          <label>${T("Deckkraft")} <input type="range" data-prop="opacity" min="10" max="100" value="100"></label>
         </div>
-        <button type="button" class="ed-tool ed-tool--icon ed-delete" data-ed-delete hidden title="Löschen (Entf)">${edIcon("trash")}<span>Löschen</span></button>
+        <button type="button" class="ed-tool ed-tool--icon ed-delete" data-ed-delete hidden title="${esc(T("Löschen (Entf)"))}">${edIcon("trash")}<span>${T("Löschen")}</span></button>
       </div>
 
       <div class="ed-canvas" data-ed-scroll>
         <div class="ed-pages" data-ed-pages></div>
         <div class="ed-add">
-          <select data-ed-size aria-label="Seitenformat">
-            <option value="a4p">A4 hoch</option><option value="a4l">A4 quer</option>
-            <option value="a5p">A5 hoch</option><option value="letterp">US Letter hoch</option>
+          <select data-ed-size aria-label="${esc(T("Seitenformat"))}">
+            <option value="a4p">${T("A4 hoch")}</option><option value="a4l">${T("A4 quer")}</option>
+            <option value="a5p">${T("A5 hoch")}</option><option value="letterp">${T("US Letter hoch")}</option>
           </select>
-          <button type="button" class="btn btn--ghost btn--sm" data-ed-addpage>+ Leere Seite hinzufügen</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-ed-addpage>${T("+ Leere Seite hinzufügen")}</button>
         </div>
       </div>
       <input type="file" class="visually-hidden" accept="image/png,image/jpeg" data-ed-image>
     </div>
 
     <div class="stage stage--busy" hidden aria-live="polite">
-      <div class="busy"><div class="busy__bar is-indeterminate"><span></span></div><p data-busy-text>PDF wird erstellt …</p></div>
+      <div class="busy"><div class="busy__bar is-indeterminate"><span></span></div><p data-busy-text>${T("PDF wird erstellt …")}</p></div>
     </div>
 
     ${sign ? signatureDialog() : ""}
     <dialog class="modal" data-modal aria-labelledby="modal-title">
-      <button type="button" class="modal__close" data-modal-close aria-label="Schließen">${ICON.close}</button>
+      <button type="button" class="modal__close" data-modal-close aria-label="${esc(T("Schließen"))}">${ICON.close}</button>
       <div data-modal-view="auth">
-        <h2 id="modal-title">Konto anlegen und herunterladen</h2>
-        <p class="modal__lead">${P.trialDays} Tage kostenlos, ohne Zahlungsdaten. Deine Bearbeitung bleibt erhalten.</p>
+        <h2 id="modal-title">${T("Konto anlegen und herunterladen")}</h2>
+        <p class="modal__lead">${T("{n} Tage kostenlos, ohne Zahlungsdaten. Deine Bearbeitung bleibt erhalten.", { n: P.trialDays })}</p>
         ${authForms("modal")}
       </div>
       <div data-modal-view="plans" hidden>
-        <h2>Deine Testphase ist abgelaufen</h2>
-        <p class="modal__lead">Wähle einen Tarif, um deine PDF herunterzuladen. Deine Bearbeitung bleibt erhalten.</p>
+        <h2>${T("Deine Testphase ist abgelaufen")}</h2>
+        <p class="modal__lead">${T("Wähle einen Tarif, um deine PDF herunterzuladen. Deine Bearbeitung bleibt erhalten.")}</p>
         ${planCards("modal")}
       </div>
     </dialog>
@@ -1938,46 +1938,46 @@ function editorWorkspace(t) {
 
 function signatureDialog() {
   return `<dialog class="modal sig" data-sig aria-labelledby="sig-title">
-      <button type="button" class="modal__close" data-sig-close aria-label="Schließen">${ICON.close}</button>
-      <h2 id="sig-title">Unterschrift erstellen</h2>
+      <button type="button" class="modal__close" data-sig-close aria-label="${esc(T("Schließen"))}">${ICON.close}</button>
+      <h2 id="sig-title">${T("Unterschrift erstellen")}</h2>
       <div class="sig__tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" data-sig-tab="draw">Zeichnen</button>
-        <button type="button" role="tab" aria-selected="false" data-sig-tab="type">Tippen</button>
-        <button type="button" role="tab" aria-selected="false" data-sig-tab="upload">Foto hochladen</button>
+        <button type="button" role="tab" aria-selected="true" data-sig-tab="draw">${T("Zeichnen")}</button>
+        <button type="button" role="tab" aria-selected="false" data-sig-tab="type">${T("Tippen")}</button>
+        <button type="button" role="tab" aria-selected="false" data-sig-tab="upload">${T("Foto hochladen")}</button>
       </div>
       <div class="sig__panel" data-sig-panel="draw">
-        <canvas class="sig__pad" data-sig-pad width="900" height="300" aria-label="Feld zum Unterschreiben"></canvas>
+        <canvas class="sig__pad" data-sig-pad width="900" height="300" aria-label="${esc(T("Feld zum Unterschreiben"))}"></canvas>
         <div class="sig__row">
-          <span class="sig__colors" role="radiogroup" aria-label="Farbe">
-            <button type="button" class="sig__color" data-sig-color="#111827" aria-pressed="true" aria-label="Schwarz" style="--c:#111827"></button>
-            <button type="button" class="sig__color" data-sig-color="#1d3fb8" aria-pressed="false" aria-label="Blau" style="--c:#1d3fb8"></button>
+          <span class="sig__colors" role="radiogroup" aria-label="${esc(T("Farbe"))}">
+            <button type="button" class="sig__color" data-sig-color="#111827" aria-pressed="true" aria-label="${esc(T("Schwarz"))}" style="--c:#111827"></button>
+            <button type="button" class="sig__color" data-sig-color="#1d3fb8" aria-pressed="false" aria-label="${esc(T("Blau"))}" style="--c:#1d3fb8"></button>
           </span>
           <span class="sig__tools">
-            <button type="button" class="btn btn--link" data-sig-clear>Löschen</button>
-            <button type="button" class="btn btn--ghost btn--sm sig__fullbtn" data-sig-full aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span data-sig-full-label>Großes Feld</span></button>
+            <button type="button" class="btn btn--link" data-sig-clear>${T("Löschen")}</button>
+            <button type="button" class="btn btn--ghost btn--sm sig__fullbtn" data-sig-full aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span data-sig-full-label>${T("Großes Feld")}</span></button>
           </span>
         </div>
-        <p class="sig__turn" data-sig-turn hidden>Tipp: Handy quer drehen – dann hast du noch mehr Platz.</p>
-        <p class="sig__hint" data-sig-hint>Mit der Maus: <b>einmal klicken</b>, dann einfach die Maus bewegen – erneut klicken, um den Stift abzusetzen. Gedrückt halten und ziehen geht auch, ebenso Finger und Stift.</p>
+        <p class="sig__turn" data-sig-turn hidden>${T("Tipp: Handy quer drehen – dann hast du noch mehr Platz.")}</p>
+        <p class="sig__hint" data-sig-hint>${T("Mit der Maus: <b>einmal klicken</b>, dann einfach die Maus bewegen – erneut klicken, um den Stift abzusetzen. Gedrückt halten und ziehen geht auch, ebenso Finger und Stift.")}</p>
       </div>
       <div class="sig__panel" data-sig-panel="type" hidden>
-        <input type="text" class="sig__name" data-sig-name maxlength="60" placeholder="Vor- und Nachname" aria-label="Dein Name" autocomplete="name">
-        <div class="sig__fonts" role="radiogroup" aria-label="Schrift" data-sig-fonts>
+        <input type="text" class="sig__name" data-sig-name maxlength="60" placeholder="${esc(T("Vor- und Nachname"))}" aria-label="${esc(T("Dein Name"))}" autocomplete="name">
+        <div class="sig__fonts" role="radiogroup" aria-label="${esc(T("Schrift"))}" data-sig-fonts>
           ${[["Caveat", 700], ["Dancing Script", 600], ["Great Vibes", 400], ["Homemade Apple", 400]]
-            .map(([f, w], i) => `<button type="button" class="sig__font" role="radio" aria-checked="${i === 0}" data-sig-font="${f}" data-sig-weight="${w}" style="font-family:'${f}';font-weight:${w}">Unterschrift</button>`)
+            .map(([f, w], i) => `<button type="button" class="sig__font" role="radio" aria-checked="${i === 0}" data-sig-font="${f}" data-sig-weight="${w}" style="font-family:'${f}';font-weight:${w}">${T("Unterschrift")}</button>`)
             .join("")}
         </div>
-        <p class="sig__hint">Name eintippen und eine Handschrift auswählen. Die Farbe stellst du unter „Zeichnen“ ein.</p>
+        <p class="sig__hint">${T("Name eintippen und eine Handschrift auswählen. Die Farbe stellst du unter „Zeichnen“ ein.")}</p>
       </div>
       <div class="sig__panel" data-sig-panel="upload" hidden>
-        <label class="btn btn--ghost btn--block">Foto der Unterschrift auswählen<input type="file" class="visually-hidden" accept="image/png,image/jpeg" data-sig-file></label>
-        <p class="sig__hint">Unterschrift auf weißem Papier fotografieren – der weiße Hintergrund wird automatisch entfernt.</p>
-        <img class="sig__preview" data-sig-preview alt="Vorschau der Unterschrift" hidden>
+        <label class="btn btn--ghost btn--block">${T("Foto der Unterschrift auswählen")}<input type="file" class="visually-hidden" accept="image/png,image/jpeg" data-sig-file></label>
+        <p class="sig__hint">${T("Unterschrift auf weißem Papier fotografieren – der weiße Hintergrund wird automatisch entfernt.")}</p>
+        <img class="sig__preview" data-sig-preview alt="${esc(T("Vorschau der Unterschrift"))}" hidden>
       </div>
-      <label class="check"><input type="checkbox" data-sig-remember> <span>Unterschrift auf diesem Gerät merken</span></label>
+      <label class="check"><input type="checkbox" data-sig-remember> <span>${T("Unterschrift auf diesem Gerät merken")}</span></label>
       <div class="sig__actions">
-        <button type="button" class="btn btn--ghost" data-sig-saved hidden>Gespeicherte Unterschrift verwenden</button>
-        <button type="button" class="btn btn--primary" data-sig-insert>Einfügen</button>
+        <button type="button" class="btn btn--ghost" data-sig-saved hidden>${T("Gespeicherte Unterschrift verwenden")}</button>
+        <button type="button" class="btn btn--primary" data-sig-insert>${T("Einfügen")}</button>
       </div>
     </dialog>`;
 }
