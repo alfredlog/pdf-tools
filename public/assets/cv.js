@@ -991,9 +991,10 @@
     });
     return () => [...container.querySelectorAll("input[data-k]")].filter((cb) => cb.checked).map((cb) => changes[+cb.dataset.k]);
   }
-  function applyChanges(fields, chosen) {
+  // extra: schon anderweitig übernommene Änderungen (z. B. neue Kenntnisse), damit die Meldung alle zählt
+  function applyChanges(fields, chosen, extra = 0) {
     const byId = new Map(fields.map((f) => [f.id, f]));
-    let n = 0;
+    let n = extra;
     for (const c of chosen) {
       const f = byId.get(c.id);
       if (f) { f.obj[f.key] = c.after; n++; }
@@ -1063,6 +1064,9 @@
   }
   function addSkill(term) {
     if (!confirm(tr("„{term}“ zu deinen Kenntnissen hinzufügen?\n\nBitte nur, wenn du das wirklich kannst – im Vorstellungsgespräch wird danach gefragt.", { term }))) return;
+    pushSkill(term);
+  }
+  function pushSkill(term) {
     let sec = data.sections.find((x) => x.type === "skills");
     if (!sec) data.sections.push((sec = { type: "skills", items: [] }));
     let row = sec.items.find((i) => /^(weitere|sonstige|other|autres)/i.test(i.label || "")) || sec.items.find((i) => !i.label && !i.value);
@@ -1073,6 +1077,59 @@
     renderForm();
     changed();
     drawMatch();
+  }
+
+  // ---- Fragen zu fehlenden Anforderungen (Niveau 1–10 oder Ja/Nein) – die Antworten gehen in eine 2. Runde
+  const LEVEL = {
+    de: ["Grundkenntnisse", "gute Kenntnisse", "sehr gute Kenntnisse"],
+    en: ["basic knowledge", "good knowledge", "advanced knowledge"],
+    fr: ["notions", "bonnes connaissances", "très bonnes connaissances"],
+  };
+  // Note → Wort in der Sprache des Lebenslaufs; unter 3 kommt nichts in den Lebenslauf
+  const levelText = (n) => (n < 3 ? "" : (LEVEL[data.lang] || LEVEL.de)[n >= 8 ? 2 : n >= 5 ? 1 : 0]);
+  let answers = [];
+  function drawQuestions(qs) {
+    const box = $("[data-questions]");
+    const list = $("[data-qlist]");
+    list.textContent = "";
+    answers = qs.map((q) => ({ ...q, level: 0, yes: null, detail: "" }));
+    box.hidden = !qs.length;
+    $("[data-rerun-status]").textContent = "";
+    answers.forEach((a) => {
+      const detail = h("input", { type: "text", class: "cv-q__detail", maxlength: "300", placeholder: tr("Wo und wofür? (freiwillig, z. B. „Kasse bei dm, 1 Jahr“)"), oninput: (e) => (a.detail = e.target.value) });
+      const pick = (val, btns, b) => { btns.forEach((x) => x.classList.toggle("is-on", x === b)); val(); };
+      let row;
+      if (a.kind === "scale") {
+        const btns = [];
+        for (let n = 1; n <= 10; n++) {
+          const b = h("button", { type: "button", class: "cv-q__n", "aria-label": String(n), onclick: () => pick(() => { a.level = n; detail.hidden = n < 3; }, btns, b) }, String(n));
+          btns.push(b);
+        }
+        const none = h("button", { type: "button", class: "cv-q__n cv-q__none", onclick: () => pick(() => { a.level = 0; detail.hidden = true; }, btns, none) }, tr("Kenne ich nicht"));
+        btns.push(none);
+        row = h("div", { class: "cv-q__scale" }, ...btns);
+        row.append(h("small", { class: "cv-q__legend" }, tr("1 = gar nicht · 10 = sehr gut")));
+      } else {
+        const btns = [];
+        const yes = h("button", { type: "button", class: "cv-q__n", onclick: () => pick(() => { a.yes = true; detail.hidden = false; }, btns, yes) }, tr("Ja"));
+        const no = h("button", { type: "button", class: "cv-q__n", onclick: () => pick(() => { a.yes = false; detail.hidden = true; }, btns, no) }, tr("Nein"));
+        btns.push(yes, no);
+        row = h("div", { class: "cv-q__scale" }, yes, no);
+      }
+      detail.hidden = true;
+      list.append(h("div", { class: "cv-q" }, h("p", { class: "cv-q__q" }, a.q), row, detail));
+    });
+  }
+  // Kenntnisse aus den Antworten als eigene, abwählbare Vorschläge (nur was noch nicht im Lebenslauf steht)
+  function skillChanges(given) {
+    const low = cvText().toLowerCase();
+    return given
+      .filter((a) => a.kind === "scale" && a.level >= 3 && !low.includes(a.term.toLowerCase()))
+      .map((a) => ({ id: "skill:" + a.term, before: "", after: `${a.term} (${levelText(a.level)})` }));
+  }
+  function skillWhere() {
+    const sec = data.sections.find((x) => x.type === "skills");
+    return sec ? sectionTitle(sec) : tr("Kenntnisse");
   }
   $("[data-open-match]").addEventListener("click", () => {
     adBox.value = data.jobAd || "";
@@ -1096,18 +1153,8 @@
       const tips = $("[data-tips]");
       tips.textContent = "";
       j.tips.forEach((t) => tips.append(h("li", {}, t)));
-      $("[data-changes-title]").textContent = j.changes.length ? tr("Vorgeschlagene Änderungen") : tr("Keine Textänderungen nötig");
-      $("[data-changes-hint]").hidden = !j.changes.length;
-      pickMatch = changeList($("[data-match-changes]"), j.changes, matchFields);
-      const apply = $("[data-apply-match]");
-      const count = () => {
-        const n = pickMatch().length;
-        apply.textContent = n === 1 ? tr("1 Änderung übernehmen") : tr("{n} Änderungen übernehmen", { n });
-        apply.disabled = !n;
-      };
-      $("[data-match-changes]").onchange = count;
-      apply.hidden = !j.changes.length;
-      count();
+      drawQuestions(j.questions || []);
+      showMatchChanges(j.changes);
       status.textContent = "";
       $("[data-match-result]").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
@@ -1118,8 +1165,58 @@
       btn.disabled = false;
     }
   });
+  function showMatchChanges(changes) {
+    $("[data-changes-title]").textContent = changes.length ? tr("Vorgeschlagene Änderungen") : tr("Keine Textänderungen nötig");
+    $("[data-changes-hint]").hidden = !changes.length;
+    const where = [...matchFields, ...changes.filter((c) => c.id.startsWith("skill:")).map((c) => ({ id: c.id, where: skillWhere() + " › +" }))];
+    pickMatch = changeList($("[data-match-changes]"), changes, where);
+    const apply = $("[data-apply-match]");
+    const count = () => {
+      const n = pickMatch().length;
+      apply.textContent = n === 1 ? tr("1 Änderung übernehmen") : tr("{n} Änderungen übernehmen", { n });
+      apply.disabled = !n;
+    };
+    $("[data-match-changes]").onchange = count;
+    apply.hidden = !changes.length;
+    count();
+  }
+  // 2. Runde: gleiche Anzeige, gleiche Anforderungen, dazu die Antworten
+  $("[data-rerun]").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const st = $("[data-rerun-status]");
+    const given = answers.filter((a) => (a.kind === "scale" ? a.level >= 3 : a.yes === true));
+    if (!given.length) { st.textContent = tr("Beantworte zuerst mindestens eine Frage mit einem Niveau ab 3 oder mit „Ja“."); return; }
+    btn.disabled = true;
+    st.textContent = tr("Die Vorschläge werden aktualisiert … (ca. 20 Sekunden)");
+    try {
+      matchFields = textFields();
+      const j = await aiPost("/api/ai/cv-match", {
+        ad: adBox.value,
+        items: matchFields.map(({ id, text }) => ({ id, text })),
+        cvText: cvText(),
+        keywords: match.keywords,
+        role: match.role,
+        company: match.company,
+        answers: given.map(({ term, kind, level, yes, detail }) => ({ term, kind, level, yes, detail })),
+      });
+      const changes = [...j.changes, ...skillChanges(given)];
+      showMatchChanges(changes);
+      st.textContent = tr("Vorschläge aktualisiert – prüfe sie unten.");
+      $("[data-match-changes]").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      st.textContent = "";
+      fail(e, st);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   matchDlg.addEventListener("close", () => {
-    if (matchDlg.returnValue === "ok") applyChanges(matchFields, pickMatch());
+    if (matchDlg.returnValue === "ok") {
+      const chosen = pickMatch();
+      const skills = chosen.filter((c) => c.id.startsWith("skill:"));
+      skills.forEach((c) => pushSkill(c.after));
+      applyChanges(matchFields, chosen.filter((c) => !c.id.startsWith("skill:")), skills.length);
+    }
     matchDlg.returnValue = "";
   });
 

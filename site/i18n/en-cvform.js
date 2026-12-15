@@ -1,12 +1,24 @@
 // Lebenslauf-Formular (vereinfachte Oberfläche, „Mit KI formulieren“)
 module.exports = {
   ui: {
+  "Ein paar Fragen, um deinen Lebenslauf zu ergänzen": "A few questions to complete your CV",
+  "Die Stelle verlangt Dinge, die noch nicht in deinem Lebenslauf stehen. Beantworte nur, was auf dich zutrifft – alles ist freiwillig. Nur deine Antworten werden verwendet.": "The job asks for things that aren’t in your CV yet. Only answer what applies to you – everything is optional. Only your answers are used.",
+  "Vorschläge mit meinen Antworten aktualisieren": "Update suggestions with my answers",
   "Anforderungen der Stelle": "Job requirements",
   "✓ = steht schon in deinem Lebenslauf. + = fehlt noch – nur hinzufügen, wenn du es wirklich kannst.": "✓ = already in your CV. + = missing – only add it if you really have this skill.",
   "Grün = neu, rot durchgestrichen = fällt weg. Die KI nutzt nur, was schon in deinem Lebenslauf steht. Nimm das Häkchen weg, wenn etwas nicht stimmt.": "Green = new, red and crossed out = removed. The AI only uses what is already in your CV. Untick anything that isn’t accurate.",
   "Weitere Aktionen": "More actions"
 },
   js: {
+  "Wo und wofür? (freiwillig, z. B. „Kasse bei dm, 1 Jahr“)": "Where and for what? (optional, e.g. “till at dm, 1 year”)",
+  "Kenne ich nicht": "I don’t know it",
+  "1 = gar nicht · 10 = sehr gut": "1 = not at all · 10 = very well",
+  "Ja": "Yes",
+  "Nein": "No",
+  "Kenntnisse": "Skills",
+  "Beantworte zuerst mindestens eine Frage mit einem Niveau ab 3 oder mit „Ja“.": "First answer at least one question with a level of 3 or more, or with “Yes”.",
+  "Die Vorschläge werden aktualisiert … (ca. 20 Sekunden)": "Updating the suggestions … (about 20 seconds)",
+  "Vorschläge aktualisiert – prüfe sie unten.": "Suggestions updated – check them below.",
   "Titel unter deinem Namen": "Title under your name",
   "1 Änderung übernehmen": "Apply 1 change",
   "{n} Änderungen übernehmen": "Apply {n} changes",

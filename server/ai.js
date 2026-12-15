@@ -278,8 +278,10 @@ Du bekommst die Stellenanzeige, die Liste der Anforderungen (mit gefunden/fehlen
 - Schreibe das Feld "p.headline" passend zur Stelle (nur wenn der Lebenslauf das hergibt) und das Profil (Kurzprofil) mit Bezug auf die Stelle.
 - Ändere Felder, die nichts mit der Stelle zu tun haben, nicht.
 ${NO_INVENT}
-Antworte nur mit JSON: {"items":[{"id":"…","text":"…"}],"tips":["kurzer Hinweis", …]}
-tips: höchstens 4 ehrliche Hinweise, z. B. welche fehlende Anforderung der Bewerber ergänzen sollte, FALLS er sie wirklich hat.`;
+Antworte nur mit JSON: {"items":[{"id":"…","text":"…"}],"tips":["kurzer Hinweis", …],"questions":[{"term":"…","kind":"scale|yesno","q":"…"}]}
+tips: höchstens 4 ehrliche Hinweise, z. B. welche fehlende Anforderung der Bewerber ergänzen sollte, FALLS er sie wirklich hat.
+questions: 3 bis 5 kurze, freundliche Fragen an den Bewerber zu wichtigen Anforderungen der Stelle, die im Lebenslauf FEHLEN (gefordert vor wünschenswert) – damit er Dinge ergänzen kann, die er kann, aber nicht aufgeschrieben hat. "term" = der Begriff aus der Anzeige. kind "scale" für Kenntnisse, Programme, Sprachen und Fähigkeiten („Wie gut kannst du …? 1 = gar nicht, 10 = sehr gut“), kind "yesno" für Erfahrungen („Hast du schon … ? Wenn ja: wo und was genau?“). Sprich den Bewerber so an wie die Website: auf Deutsch mit „du“, auf Französisch mit „vous“, auf Englisch mit „you“. Leeres Array, wenn nichts Wichtiges fehlt oder wenn "angaben_des_bewerbers" schon vorhanden sind.
+Wenn "angaben_des_bewerbers" vorhanden sind: Das sind Antworten des Bewerbers, also belegte Fakten – nutze sie. Steht dabei, wo er etwas gemacht hat, baue es in genau diese Station ein; sonst nur ins Profil, wenn es dort natürlich passt. Ein Niveau schreibst du nur als Wort (z. B. „sehr gute Kenntnisse“, „Grundkenntnisse“), nie als Zahl oder Note. Erfinde darüber hinaus nichts.`;
 
 const CV_LETTER_PROMPT = `Du schreibst ein Bewerbungsanschreiben auf Grundlage eines Lebenslaufs und einer Stellenanzeige.
 - Sprache: die Sprache der Stellenanzeige.
@@ -934,6 +936,21 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       .filter((o) => numbersOf(o.text).every((n) => known.has(n)))
       .map((o) => ({ id: o.id, before: byId.get(o.id), after: o.text.trim().slice(0, 3000) }));
   }
+  // Fragen der KI an den Bewerber: höchstens 5, nur die beiden bekannten Arten
+  const cleanQuestions = (q) =>
+    (Array.isArray(q) ? q : [])
+      .filter((x) => x && typeof x.q === "string" && x.q.trim() && typeof x.term === "string")
+      .slice(0, 5)
+      .map((x) => ({ term: str(x.term, 80), kind: x.kind === "yesno" ? "yesno" : "scale", q: str(x.q, 300) }));
+  // Antworten aus dem Browser: Niveau 1–10 oder ja/nein, dazu ein freiwilliger Satz. „Nein“, „kenne ich nicht“
+  // und ein Niveau unter 3 werden verworfen – daraus darf nichts in den Lebenslauf.
+  const cleanAnswers = (a) =>
+    (Array.isArray(a) ? a : [])
+      .slice(0, 6)
+      .map((x) => ({ term: str(x && x.term, 80), kind: x && x.kind === "yesno" ? "yesno" : "scale", level: Number.isInteger(x && x.level) ? Math.min(10, Math.max(1, x.level)) : 0, yes: !!(x && x.yes === true), detail: str(x && x.detail, 300) }))
+      .filter((x) => x.term && (x.kind === "scale" ? x.level >= 3 : x.yes));
+  const levelWord = (n) => (n >= 8 ? "sehr gute Kenntnisse" : n >= 5 ? "gute Kenntnisse" : "Grundkenntnisse");
+  const answerFact = (a) => (a.kind === "scale" ? `${a.term}: ${levelWord(a.level)}` : `${a.term}: ja, Erfahrung vorhanden`) + (a.detail ? ` – ${a.detail}` : "");
   const allTextOf = (items, cvText) => items.map((i) => i.text).join("\n") + "\n" + String(cvText || "").slice(0, 40000);
 
   // Formulierungen verbessern
@@ -956,7 +973,12 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const items = cleanItems(req.body.items);
       checkSize(items, ad);
       const cvText = String(req.body.cvText || "").slice(0, 40000);
-      const kw = parseJson(await chat([{ role: "system", content: CV_KEYWORDS_PROMPT }, { role: "user", content: ad }], { json: true, maxTokens: 1500 }));
+      // 2. Runde: Der Browser schickt die Anforderungen aus der 1. Runde zurück (spart einen KI-Aufruf) und die Antworten auf die Fragen
+      const answers = cleanAnswers(req.body.answers);
+      const round2 = answers.length > 0 && Array.isArray(req.body.keywords);
+      const kw = round2
+        ? { keywords: req.body.keywords, role: req.body.role, company: req.body.company }
+        : parseJson(await chat([{ role: "system", content: CV_KEYWORDS_PROMPT }, { role: "user", content: ad }], { json: true, maxTokens: 1500 }));
       const keywords = (Array.isArray(kw.keywords) ? kw.keywords : [])
         .filter((k) => k && typeof k.term === "string" && k.term.trim())
         .slice(0, 25)
@@ -966,18 +988,21 @@ module.exports = function aiRouter({ run, jobDir, PYTHON, outName, uploader, req
       const out = parseJson(
         await chat(
           [
-            { role: "system", content: CV_TAILOR_PROMPT + `\nSchreibe die tips auf ${{ en: "Englisch", fr: "Französisch" }[req.lang] || "Deutsch"}.` },
-            { role: "user", content: JSON.stringify({ stellenanzeige: ad, anforderungen: status, items }) },
+            { role: "system", content: CV_TAILOR_PROMPT + `\nSchreibe tips und questions auf ${{ en: "Englisch", fr: "Französisch" }[req.lang] || "Deutsch"}.` },
+            { role: "user", content: JSON.stringify({ stellenanzeige: ad, anforderungen: status, items, ...(round2 ? { angaben_des_bewerbers: answers.map(answerFact) } : {}) }) },
           ],
           { json: true, maxTokens: 6000, strong: true }
         )
       );
+      // Zahlen aus den Antworten (z. B. „2 Jahre“) gelten als belegt – die Note 1–10 selbst nicht
+      const facts = allTextOf(items, cvText) + "\n" + answers.map((a) => a.detail).join("\n");
       res.json({
         role: str(kw.role, 150),
         company: str(kw.company, 150),
         keywords,
-        changes: changesFrom(items, out.items, allTextOf(items, cvText)),
+        changes: changesFrom(items, out.items, facts),
         tips: (Array.isArray(out.tips) ? out.tips : []).map((t) => str(t, 300)).filter(Boolean).slice(0, 4),
+        questions: round2 ? [] : cleanQuestions(out.questions),
       });
     } catch (e) {
       next(e);

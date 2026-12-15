@@ -1,12 +1,24 @@
 // Lebenslauf-Formular (vereinfachte Oberfläche, „Mit KI formulieren“)
 module.exports = {
   ui: {
+  "Ein paar Fragen, um deinen Lebenslauf zu ergänzen": "Quelques questions pour compléter votre CV",
+  "Die Stelle verlangt Dinge, die noch nicht in deinem Lebenslauf stehen. Beantworte nur, was auf dich zutrifft – alles ist freiwillig. Nur deine Antworten werden verwendet.": "Le poste demande des choses qui ne figurent pas encore dans votre CV. Répondez seulement à ce qui vous correspond – tout est facultatif. Seules vos réponses sont utilisées.",
+  "Vorschläge mit meinen Antworten aktualisieren": "Mettre à jour les propositions avec mes réponses",
   "Anforderungen der Stelle": "Exigences du poste",
   "✓ = steht schon in deinem Lebenslauf. + = fehlt noch – nur hinzufügen, wenn du es wirklich kannst.": "✓ = déjà dans votre CV. + = manquant – ajoutez-le seulement si vous maîtrisez vraiment cette compétence.",
   "Grün = neu, rot durchgestrichen = fällt weg. Die KI nutzt nur, was schon in deinem Lebenslauf steht. Nimm das Häkchen weg, wenn etwas nicht stimmt.": "Vert = nouveau, rouge barré = supprimé. L’IA n’utilise que ce qui figure déjà dans votre CV. Décochez ce qui n’est pas exact.",
   "Weitere Aktionen": "Autres actions"
 },
   js: {
+  "Wo und wofür? (freiwillig, z. B. „Kasse bei dm, 1 Jahr“)": "Où et pour quoi ? (facultatif, p. ex. « caisse chez dm, 1 an »)",
+  "Kenne ich nicht": "Je ne connais pas",
+  "1 = gar nicht · 10 = sehr gut": "1 = pas du tout · 10 = très bien",
+  "Ja": "Oui",
+  "Nein": "Non",
+  "Kenntnisse": "Compétences",
+  "Beantworte zuerst mindestens eine Frage mit einem Niveau ab 3 oder mit „Ja“.": "Répondez d’abord à au moins une question avec un niveau d’au moins 3, ou par « Oui ».",
+  "Die Vorschläge werden aktualisiert … (ca. 20 Sekunden)": "Mise à jour des propositions … (environ 20 secondes)",
+  "Vorschläge aktualisiert – prüfe sie unten.": "Propositions mises à jour – vérifiez-les ci-dessous.",
   "Titel unter deinem Namen": "Titre sous votre nom",
   "1 Änderung übernehmen": "Appliquer 1 modification",
   "{n} Änderungen übernehmen": "Appliquer {n} modifications",
