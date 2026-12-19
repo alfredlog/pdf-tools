@@ -15,7 +15,7 @@ import sys
 
 import pymupdf
 
-MAX_TEXT_PAGES = 100000
+MAX_TEXT_PAGES = 100000000
 MAX_TRANSLATE_PAGES = 40
 
 
